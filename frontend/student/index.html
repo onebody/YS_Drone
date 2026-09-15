@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>物流无人机飞手训练系统</title>
+<link rel="stylesheet" href="../common.css">
+</head>
+<body>
+
+<!-- 登录视图 -->
+<div id="view-login" class="login-wrap" style="display:none">
+  <div class="login-card">
+    <h2>物流无人机飞手训练系统</h2>
+    <div class="sub">Practice & Mission Flight Simulator</div>
+    <div class="field">
+      <label>用户名</label>
+      <input id="login-username" autocomplete="username">
+    </div>
+    <div class="field">
+      <label>密码</label>
+      <input id="login-password" type="password" autocomplete="current-password">
+    </div>
+    <button class="btn" style="width:100%" onclick="doLogin()">登 录</button>
+    <p style="margin-top:14px;font-size:12px;color:var(--muted)">
+      默认管理员 admin / admin12345 · 学员 student01 / student123
+    </p>
+  </div>
+</div>
+
+<!-- 主视图 -->
+<div id="view-main" style="display:none">
+  <div class="topbar">
+    <h1>🛸 物流无人机飞手训练系统</h1>
+    <div>
+      <span class="user" id="user-label"></span>
+      <button class="btn secondary small" onclick="logout()" style="margin-left:10px">退出</button>
+    </div>
+  </div>
+  <div class="container">
+    <div class="tabs">
+      <button data-tab="home" class="active" onclick="switchTab('home')">训练首页</button>
+      <button data-tab="courses" onclick="switchTab('courses')">理论课程</button>
+      <button data-tab="missions" onclick="switchTab('missions')">训练科目</button>
+      <button data-tab="my" onclick="switchTab('my')">我的成绩</button>
+      <button data-tab="settings" onclick="switchTab('settings')">遥控器设置</button>
+    </div>
+
+    <!-- 首页 -->
+    <div id="tab-home">
+      <div class="grid cols-3">
+        <div class="card"><h3 id="stat-sessions">0</h3><p style="color:var(--muted)">累计训练次数</p></div>
+        <div class="card"><h3 id="stat-best">--</h3><p style="color:var(--muted)">最佳成绩</p></div>
+        <div class="card"><h3 id="stat-avg">--</h3><p style="color:var(--muted)">平均分</p></div>
+      </div>
+      <div class="card">
+        <h3 style="margin-bottom:10px">快速开始</h3>
+        <p style="color:var(--muted);margin-bottom:12px">
+          从"训练科目"选择一个科目进入飞行模拟器。键盘 W/S/A/D 控制前后左右，方向键上下控制油门，Q/E 转向，空格键投放货物。
+        </p>
+        <button class="btn" onclick="switchTab('missions')">前往训练 →</button>
+      </div>
+    </div>
+
+    <!-- 课程 -->
+    <div id="tab-courses" style="display:none">
+      <div class="grid cols-3" id="course-list"></div>
+    </div>
+
+    <!-- 科目 -->
+    <div id="tab-missions" style="display:none">
+      <div class="grid cols-3" id="mission-list"></div>
+    </div>
+
+    <!-- 我的成绩 -->
+    <div id="tab-my" style="display:none">
+      <div class="card">
+        <table>
+          <thead><tr><th>科目</th><th>类型</th><th>分数</th><th>用时</th><th>落点偏差</th><th>碰撞</th><th>时间</th></tr></thead>
+          <tbody id="my-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 遥控器设置 -->
+    <div id="tab-settings" style="display:none">
+      <div class="card">
+        <h3 style="margin-bottom:10px">设备连接</h3>
+        <div id="pad-status" style="padding:10px;background:#fef3c7;border-radius:6px;margin-bottom:12px">
+          未检测到遥控器。请将遥控器通过 USB 连接到电脑，或通过蓝牙配对后，点击下方按钮激活。
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <button class="btn" onclick="requestPad()">连接遥控器</button>
+          <button class="btn secondary" onclick="debugPad()">调试信息</button>
+          <label style="display:flex;align-items:center;gap:6px">
+            <input type="checkbox" id="set-enabled"> 启用遥控器控制
+          </label>
+          <label style="display:flex;align-items:center;gap:6px">
+            <input type="checkbox" id="set-kb"> 键盘备用
+          </label>
+        </div>
+        <p style="color:var(--muted);font-size:13px;margin-top:10px">
+          提示：绝大多数 USB 遥控器（富斯/乐迪/大疆等）会被系统识别为"游戏手柄"，无需驱动。
+          若遥控器支持"摇杆模式"（Mode1/Mode2），请切到 Mode2。
+        </p>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-bottom:10px">通道映射</h3>
+        <p style="color:var(--muted);font-size:13px;margin-bottom:12px">
+          操作方法：点击某行"识别"按钮后，将对应摇杆/拨杆推到最大并保持 1 秒，系统自动捕获。
+          或手动选择类型与通道号。
+        </p>
+        <table>
+          <thead><tr><th>通道</th><th>实时输入</th><th>类型</th><th>通道号</th><th>反向</th><th>死区</th><th>操作</th></tr></thead>
+          <tbody id="ch-tbody"></tbody>
+        </table>
+        <div style="margin-top:14px;text-align:right">
+          <button class="btn" onclick="saveRemoteSettings()">保存设置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 课程详情模态 -->
+<div id="course-modal" class="modal-mask" style="display:none">
+  <div class="modal">
+    <h3 id="cm-title"></h3>
+    <div id="cm-body" style="line-height:1.7"></div>
+    <div style="text-align:right;margin-top:16px">
+      <button class="btn secondary" onclick="closeModal('course-modal')">关闭</button>
+    </div>
+  </div>
+</div>
+
+<script src="../common.js"></script>
+<script>
+let currentTab = 'home';
+
+async function doLogin() {
+  const username = document.getElementById('login-username').value.trim();
+  const password = document.getElementById('login-password').value;
+  try {
+    const data = await Api('POST', '/auth/login', { username, password });
+    Auth.set(data.token, data.user);
+    enterMain();
+  } catch (e) { toast(e.message); }
+}
+
+function logout() { Auth.clear(); location.reload(); }
+
+function enterMain() {
+  const u = Auth.user();
+  document.getElementById('user-label').textContent = `${u.nickname || u.username}（${u.role}）`;
+  document.getElementById('view-login').style.display = 'none';
+  document.getElementById('view-main').style.display = 'block';
+  loadStats(); loadCourses(); loadMissions(); loadMySessions();
+}
+
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.tabs button').forEach(b =>
+    b.classList.toggle('active', b.dataset.tab === tab));
+  ['home','courses','missions','my','settings'].forEach(t =>
+    document.getElementById('tab-' + t).style.display = t === tab ? 'block' : 'none');
+  if (tab === 'settings') {
+    loadRemoteSettings();
+    // 切到设置 tab 本身是用户手势，趁机激活 Gamepad API 并短轮询 3 秒
+    setTimeout(() => {
+      const p = readPad();
+      if (p) onPadConnected(p);
+      else {
+        // 提示用户动一下摇杆
+        const statusEl = document.getElementById('pad-status');
+        if (statusEl && !statusEl.innerHTML.includes('已连接')) {
+          statusEl.innerHTML = '💡 请<b>推动任意摇杆或按任意按键</b>，或点上方「连接遥控器」按钮';
+        }
+      }
+    }, 100);
+  }
+}
+
+async function loadStats() {
+  try {
+    const list = await Api('GET', '/sessions/mine');
+    const done = list.filter(s => s.status === 'completed');
+    document.getElementById('stat-sessions').textContent = done.length;
+    if (done.length) {
+      document.getElementById('stat-best').textContent = Math.max(...done.map(s => s.score));
+      document.getElementById('stat-avg').textContent =
+        Math.round(done.reduce((a,b) => a + b.score, 0) / done.length);
+    }
+  } catch (e) {}
+}
+
+async function loadCourses() {
+  const list = await Api('GET', '/courses');
+  document.getElementById('course-list').innerHTML = list.map(c => `
+    <div class="card" style="border-top:4px solid ${c.cover_color};cursor:pointer"
+         onclick="openCourse(${c.id})">
+      <h3>${c.title}</h3>
+      <p style="color:var(--muted);font-size:13px;margin-top:6px">${c.summary || ''}</p>
+      <span class="tag">${c.category}</span>
+    </div>`).join('');
+}
+
+async function openCourse(id) {
+  const c = await Api('GET', '/courses/' + id);
+  document.getElementById('cm-title').textContent = c.title;
+  // 极简 Markdown 渲染：标题/加粗/列表/换行
+  let html = c.body
+    .replace(/^### (.*)$/gm, '<h4 style="margin:12px 0 6px">$1</h4>')
+    .replace(/^## (.*)$/gm, '<h4 style="margin:14px 0 6px;color:var(--primary)">$1</h4>')
+    .replace(/^# (.*)$/gm, '<h4 style="margin:14px 0 6px;color:var(--primary)">$1</h4>')
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/^- (.*)$/gm, '<li>$1</li>')
+    .replace(/\n/g, '<br>');
+  document.getElementById('cm-body').innerHTML = html;
+  document.getElementById('course-modal').style.display = 'flex';
+}
+
+async function loadMissions() {
+  const list = await Api('GET', '/missions');
+  const typeMap = {
+    basic_takeoff: '基础起降', basic_hover: '定点悬停',
+    route_navigation: '航线飞行', cargo_delivery: '作业配送',
+    emergency_gps_loss: 'GPS 丢失', emergency_wind: '强风应急',
+    hover: 'CAAC 悬停', spin: 'CAAC 自旋',
+    figure8_hold: 'CAAC 八字悬停', figure8: 'CAAC 水平八字'
+  };
+  document.getElementById('mission-list').innerHTML = list.map(m => `
+    <div class="card">
+      <h3>${m.name}</h3>
+      <p style="color:var(--muted);font-size:13px;margin:6px 0">${m.description}</p>
+      <div style="margin:8px 0">
+        <span class="tag">${typeMap[m.mission_type] || m.mission_type}</span>
+        <span class="tag orange">难度 ${m.difficulty}</span>
+        <span class="tag green">航点 ${m.waypoints_count}</span>
+      </div>
+      <p style="font-size:12px;color:var(--muted)">限时 ${m.time_limit_sec}s · 载重 ${m.cargo_capacity_kg}kg</p>
+      <button class="btn" style="margin-top:10px;width:100%" onclick="startMission(${m.id}, '${m.mission_type}')">开始训练</button>
+    </div>`).join('');
+}
+
+function startMission(id, type) {
+  const caacTypes = ['hover','spin','figure8_hold','figure8'];
+  if (caacTypes.includes(type)) {
+    location.href = './simulator3d.html?mission_id=' + id;
+  } else {
+    location.href = './simulator.html?mission_id=' + id;
+  }
+}
+
+async function loadMySessions() {
+  const list = await Api('GET', '/sessions/mine');
+  document.getElementById('my-tbody').innerHTML = list.map(s => `
+    <tr>
+      <td>${s.mission_name}</td>
+      <td>${s.mission_type}</td>
+      <td><b style="color:${s.score>=80?'var(--success)':s.score>=60?'var(--warning)':'var(--danger)'}">${s.score}</b></td>
+      <td>${fmtTime(s.duration_sec)}</td>
+      <td>${s.landing_accuracy_m.toFixed(2)}m</td>
+      <td>${s.collisions}</td>
+      <td>${(s.finished_at||'').replace('T',' ').slice(0,16)}</td>
+    </tr>`).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--muted)">暂无记录</td></tr>';
+}
+
+function closeModal(id) { document.getElementById(id).style.display = 'none'; }
+
+// ============ 遥控器设置 ============
+const CH_LABELS = {throttle: '油门（升降）', pitch: '俯仰（前后）', roll: '横滚（左右）', yaw: '偏航（转向）', deliver: '投放（按键）'};
+let remoteConfig = {enabled:false, device_name:'', keyboard_fallback:true, channels:{}};
+let capturing = null, captureStart = 0, captureBest = {axis:-1, button:-1, mag:0};
+
+async function loadRemoteSettings() {
+  try {
+    remoteConfig = await Api('GET', '/settings/remote');
+  } catch (e) { remoteConfig = {enabled:false, keyboard_fallback:true, channels:{}}; }
+  document.getElementById('set-enabled').checked = !!remoteConfig.enabled;
+  document.getElementById('set-kb').checked = remoteConfig.keyboard_fallback !== false;
+  renderChannelTable();
+}
+
+function requestPad() {
+  const statusEl = document.getElementById('pad-status');
+
+  // 浏览器兼容检查
+  if (!navigator.getGamepads) {
+    statusEl.innerHTML = `
+      ❌ 当前浏览器不支持 Gamepad API。<br>
+      请使用 <b>Chrome / Edge</b>（推荐），不要用 Safari。<br>
+      访问地址需为 <code>localhost</code> 或 <code>127.0.0.1</code>，局域网 IP 也可用但需 HTTPS。`;
+    statusEl.style.background = '#fee2e2';
+    return;
+  }
+
+  statusEl.innerHTML = '🔍 正在搜索遥控器…请<b>推动任意摇杆或按下任意按键</b>（持续 8 秒）';
+  statusEl.style.background = '#dbeafe';
+
+  const start = Date.now();
+  function poll() {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    const p = Array.from(pads).find(x => x);
+    if (p) {
+      onPadConnected(p);
+      return;
+    }
+    if (Date.now() - start < 8000) {
+      setTimeout(poll, 150);
+    } else {
+      statusEl.innerHTML = `
+        ❌ 8 秒内未检测到遥控器。请逐项排查：
+        <ul style="margin:8px 0 0 18px;line-height:1.9">
+          <li>遥控器电源已开，开关拨到 <b>ON</b></li>
+          <li>USB 线已插紧（<b>必须是数据线</b>，不是只能充电的线）</li>
+          <li>蓝牙遥控器：在 macOS「系统设置 → 蓝牙」里先配对成功</li>
+          <li>遥控器切换到 <b>Joystick / HID / 游戏手柄</b> 模式（不是串口/S.BUS 模式）</li>
+          <li>浏览器用 <b>Chrome / Edge</b>，不要用 Safari</li>
+          <li>插好后<b>用力推一下摇杆、按一个按键</b>再点「连接遥控器」</li>
+          <li>若仍不行，拔插一次 USB 后重试</li>
+        </ul>
+        <div style="margin-top:8px">
+          <button class="btn small secondary" onclick="debugPad()">显示调试信息</button>
+        </div>`;
+      statusEl.style.background = '#fee2e2';
+    }
+  }
+  poll();
+}
+
+function onPadConnected(p) {
+  const statusEl = document.getElementById('pad-status');
+  statusEl.innerHTML =
+    `✅ 已连接：<b>${p.id}</b><br>轴数: ${p.axes.length} · 按键数: ${p.buttons.length} · 映射: DUAL_STICK`;
+  statusEl.style.background = '#dcfce7';
+  remoteConfig.device_name = p.id;
+  toast('✅ 遥控器已连接：' + p.id);
+  startPadWatch();
+}
+
+function debugPad() {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  const info = Array.from(pads).map((p, i) =>
+    `slot[${i}]: ${p ? `${p.id} (axes=${p.axes.length}, buttons=${p.buttons.length})` : 'null'}`
+  ).join('\n');
+  alert('Gamepad 槽位状态：\n\n' + (info || '(空)') +
+    '\n\nUser Agent: ' + navigator.userAgent);
+}
+
+// 持续监听（设置页打开时）
+let padWatchTimer = null;
+function startPadWatch() {
+  if (padWatchTimer) return;
+  padWatchTimer = setInterval(() => {
+    const p = readPad();
+    const statusEl = document.getElementById('pad-status');
+    if (!statusEl) { clearInterval(padWatchTimer); padWatchTimer = null; return; }
+    if (p) {
+      statusEl.style.background = '#dcfce7';
+      statusEl.innerHTML = `✅ 已连接：<b>${p.id}</b>（${p.buttons.length}键 / ${p.axes.length}轴）`;
+      remoteConfig.device_name = p.id;
+    } else if (remoteConfig.device_name) {
+      statusEl.style.background = '#fef3c7';
+      statusEl.innerHTML = '⚠ 遥控器似乎已断开，请重新连接';
+    }
+  }, 500);
+}
+
+window.addEventListener('gamepadconnected', e => {
+  onPadConnected(e.gamepad);
+});
+window.addEventListener('gamepaddisconnected', () => {
+  const statusEl = document.getElementById('pad-status');
+  if (statusEl) {
+    statusEl.innerHTML = '⚠ 遥控器已断开';
+    statusEl.style.background = '#fee2e2';
+  }
+});
+
+function readPad() {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (const p of pads) if (p) return p;
+  return null;
+}
+
+function renderChannelTable() {
+  const tbody = document.getElementById('ch-tbody');
+  tbody.innerHTML = Object.keys(CH_LABELS).map(key => {
+    const ch = remoteConfig.channels[key] || {type:'axis', index:0, invert:false, deadzone:0.08};
+    const typeOpts = ['axis','button'].map(t =>
+      `<option value="${t}" ${ch.type===t?'selected':''}>${t==='axis'?'摇杆/轴':'按键'}</option>`).join('');
+    const maxIdx = ch.type === 'axis' ? 9 : 15;
+    let idxs = '';
+    for (let i = 0; i <= maxIdx; i++) idxs += `<option value="${i}" ${ch.index===i?'selected':''}>CH${i+1} (${i})</option>`;
+    return `<tr data-key="${key}">
+      <td><b>${CH_LABELS[key]}</b></td>
+      <td style="width:160px">
+        <div style="position:relative;width:140px;height:14px;background:#e5e7eb;border-radius:7px">
+          <div class="vmark" style="position:absolute;left:50%;top:0;bottom:0;width:2px;background:#999"></div>
+          <div class="vfill" style="position:absolute;left:50%;top:3px;height:8px;width:0;background:var(--primary);transition:none"></div>
+        </div>
+      </td>
+      <td><select class="ch-type">${typeOpts}</select></td>
+      <td><select class="ch-index">${idxs}</select></td>
+      <td><input type="checkbox" class="ch-invert" ${ch.invert?'checked':''}></td>
+      <td><input type="range" class="ch-deadzone" min="0" max="0.3" step="0.02" value="${ch.deadzone||0.08}" style="width:90px"></td>
+      <td><button class="btn small secondary" onclick="captureChannel('${key}')">识别</button></td>
+    </tr>`;
+  }).join('');
+}
+
+function captureChannel(key) {
+  capturing = key;
+  captureStart = performance.now();
+  captureBest = {axis:-1, button:-1, mag:0};
+  toast(`请将【${CH_LABELS[key]}】推到最大并保持 1.5 秒…`);
+}
+
+// 设置页实时循环
+function settingsLoop() {
+  if (currentTab === 'settings') {
+    const p = readPad();
+    document.querySelectorAll('#ch-tbody tr').forEach(tr => {
+      const key = tr.dataset.key;
+      const ch = remoteConfig.channels[key] || {type:'axis', index:0};
+      let v = 0;
+      if (p) {
+        if (ch.type === 'axis' && p.axes[ch.index] !== undefined) v = p.axes[ch.index];
+        else if (ch.type === 'button' && p.buttons[ch.index]) v = p.buttons[ch.index].value;
+      }
+      if (ch.invert) v = -v;
+      const fill = tr.querySelector('.vfill');
+      const pct = Math.max(-100, Math.min(100, v * 100));
+      if (pct >= 0) { fill.style.left = '50%'; fill.style.width = pct + '%'; }
+      else { fill.style.left = (50 + pct) + '%'; fill.style.width = (-pct) + '%'; }
+
+      // 识别中：找最大值通道
+      if (capturing === key && p) {
+        p.axes.forEach((av, i) => {
+          const mag = Math.abs(av);
+          if (mag > captureBest.mag && mag > 0.6) captureBest = {axis:i, button:-1, mag};
+        });
+        p.buttons.forEach((bv, i) => {
+          const mag = Math.abs(bv.value);
+          if (mag > captureBest.mag && mag > 0.5) captureBest = {axis:-1, button:i, mag};
+        });
+      }
+    });
+
+    if (capturing && performance.now() - captureStart > 1500) {
+      const key = capturing;
+      if (captureBest.axis >= 0) {
+        remoteConfig.channels[key] = {type:'axis', index:captureBest.axis,
+          invert: remoteConfig.channels[key]?.invert || false,
+          deadzone: remoteConfig.channels[key]?.deadzone ?? 0.08};
+        toast(`✅ ${CH_LABELS[key]} → 轴 ${captureBest.axis}`);
+      } else if (captureBest.button >= 0) {
+        remoteConfig.channels[key] = {type:'button', index:captureBest.button,
+          invert:false, deadzone:0};
+        toast(`✅ ${CH_LABELS[key]} → 按键 ${captureBest.button}`);
+      } else {
+        toast('未检测到输入，请重试');
+      }
+      capturing = null;
+      renderChannelTable();
+    }
+  }
+  requestAnimationFrame(settingsLoop);
+}
+settingsLoop();
+
+async function saveRemoteSettings() {
+  // 从表单读回当前值
+  const channels = {};
+  document.querySelectorAll('#ch-tbody tr').forEach(tr => {
+    const key = tr.dataset.key;
+    channels[key] = {
+      type: tr.querySelector('.ch-type').value,
+      index: parseInt(tr.querySelector('.ch-index').value),
+      invert: tr.querySelector('.ch-invert').checked,
+      deadzone: parseFloat(tr.querySelector('.ch-deadzone').value),
+    };
+  });
+  const payload = {
+    enabled: document.getElementById('set-enabled').checked,
+    device_name: remoteConfig.device_name || '',
+    keyboard_fallback: document.getElementById('set-kb').checked,
+    channels,
+  };
+  try {
+    await Api('PUT', '/settings/remote', payload);
+    remoteConfig = payload;
+    toast('✅ 遥控器设置已保存');
+  } catch (e) { toast('保存失败：' + e.message); }
+}
+
+// 启动
+if (Auth.needLogin()) {
+  document.getElementById('view-login').style.display = 'flex';
+} else {
+  enterMain();
+}
+document.getElementById('login-password').addEventListener('keydown', e => {
+  if (e.key === 'Enter') doLogin();
+});
+</script>
+</body>
+</html>

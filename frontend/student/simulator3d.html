@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3D 飞行训练 - CAAC 科目</title>
+<link rel="stylesheet" href="../common.css">
+<style>
+  body { background: #0b1220; color: #e2e8f0; overflow: hidden; margin: 0; }
+  #viewport { width: 100vw; height: 100vh; display: block; }
+  .hud {
+    position: fixed; top: 16px; right: 16px; width: 280px;
+    background: rgba(15,23,42,.85); border: 1px solid #334155;
+    border-radius: 10px; padding: 14px; backdrop-filter: blur(8px);
+    font-size: 13px;
+  }
+  .hud h2 { font-size: 14px; color: #94a3b8; margin-bottom: 8px; font-weight: 500; }
+  .hud-row { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #1e293b; }
+  .hud-row .v { font-family: monospace; color: #fbbf24; }
+  .gauge { margin: 8px 0; }
+  .gauge .bar { height: 6px; background: #1e293b; border-radius: 3px; overflow: hidden; }
+  .gauge .bar > div { height: 100%; background: #22c55e; transition: width .2s; }
+  .deviation {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    background: rgba(15,23,42,.85); padding: 10px 24px; border-radius: 30px;
+    font-family: monospace; font-size: 18px; border: 1px solid #334155;
+  }
+  .deviation .good { color: #22c55e; }
+  .deviation .warn { color: #fbbf24; }
+  .deviation .bad { color: #ef4444; }
+  .banner {
+    position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+    background: rgba(34,197,94,.9); color: #fff; padding: 8px 24px;
+    border-radius: 20px; font-weight: 600; display: none; z-index: 50;
+  }
+  .start-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.7);
+    display: flex; align-items: center; justify-content: center; z-index: 100;
+  }
+  .start-card {
+    background: #1e293b; padding: 30px; border-radius: 12px;
+    width: 440px; max-width: 90vw;
+  }
+  .start-card h2 { margin-bottom: 6px; }
+  .start-card .desc { color: #94a3b8; font-size: 13px; margin-bottom: 16px; }
+  .model-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
+  .model-pick button {
+    padding: 14px; border: 2px solid #334155; background: #0f172a;
+    color: #e2e8f0; border-radius: 8px; cursor: pointer; font-size: 14px;
+  }
+  .model-pick button.selected { border-color: #22c55e; background: rgba(34,197,94,.15); }
+  .model-pick .sub { font-size: 11px; color: #94a3b8; margin-top: 4px; }
+</style>
+</head>
+<body>
+<canvas id="viewport"></canvas>
+
+<div class="hud">
+  <h2 id="hud-mission">训练中…</h2>
+  <div class="hud-row"><span>用时</span><span class="v" id="hud-time">0:00</span></div>
+  <div class="hud-row"><span>剩余</span><span class="v" id="hud-left">--</span></div>
+  <div class="hud-row"><span>高度</span><span class="v" id="hud-alt">0.0 m</span></div>
+  <div class="hud-row"><span>水平速度</span><span class="v" id="hud-spd">0.0 m/s</span></div>
+  <div class="hud-row"><span>航向</span><span class="v" id="hud-yaw">0°</span></div>
+  <div class="hud-row"><span>机型</span><span class="v" id="hud-model">四旋翼</span></div>
+  <div class="hud-row"><span>遥控器</span><span class="v" id="hud-pad" style="font-size:12px">未启用</span></div>
+  <div class="gauge">
+    <div style="font-size:11px;color:#94a3b8;margin-bottom:3px">电量</div>
+    <div class="bar"><div id="bat-fill" style="width:100%"></div></div>
+  </div>
+  <div class="gauge">
+    <div style="font-size:11px;color:#94a3b8;margin-bottom:3px">科目进度</div>
+    <div class="bar"><div id="prog-fill" style="width:0%;background:#3b82f6"></div></div>
+  </div>
+  <div id="hud-hint" style="margin-top:8px;font-size:12px;color:#94a3b8;line-height:1.6"></div>
+  <div style="display:flex;gap:8px;margin-top:12px">
+    <button class="btn" style="flex:1;padding:8px;font-size:13px" onclick="manualFinish(false)">结束并保存</button>
+    <button class="btn secondary" style="flex:1;padding:8px;font-size:13px" onclick="quitTraining()">放弃退出</button>
+  </div>
+</div>
+
+<div class="deviation" id="dev-box">
+  偏差 <span class="good" id="dev-val">0.00</span> m
+</div>
+
+<!-- 遥控器调试面板（按 ` 键切换） -->
+<div id="pad-debug" style="display:none;position:fixed;bottom:20px;left:20px;background:rgba(0,0,0,.85);color:#0f0;font-family:monospace;font-size:12px;padding:12px;border-radius:8px;z-index:200;line-height:1.6">
+  <div style="color:#fff;font-weight:bold;margin-bottom:4px">🎮 遥控器调试（按 ` 关闭）</div>
+  <div id="dbg-axes"></div>
+  <div id="dbg-btns" style="margin-top:6px"></div>
+  <div id="dbg-mapped" style="margin-top:6px;color:#fbbf24"></div>
+</div>
+
+<div class="banner" id="banner"></div>
+
+<div class="start-overlay" id="start-overlay">
+  <div class="start-card">
+    <h2 id="so-title">选择训练机型</h2>
+    <div class="desc" id="so-desc"></div>
+    <div class="model-pick">
+      <button id="pick-quad" onclick="pickModel('quad')">
+        四旋翼物流机
+        <div class="sub">4 轴 · 灵活 · 载重 2kg</div>
+      </button>
+      <button id="pick-hexa" onclick="pickModel('hexa')">
+        六旋翼物流机
+        <div class="sub">6 轴 · 稳定 · 载重 5kg</div>
+      </button>
+    </div>
+    <button class="btn" style="width:100%" onclick="beginTraining()">开始训练</button>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+<script src="../common.js"></script>
+<script>
+if (Auth.needLogin()) throw new Error('need login');
+const params = new URLSearchParams(location.search);
+const missionId = parseInt(params.get('mission_id') || '0');
+
+// ---------- 全局状态 ----------
+let mission = null, sessionId = null;
+let droneModel = 'quad';
+let started = false;
+let elapsed = 0, startTime = 0;
+let finished = false;
+let stats = { devSum: 0, devSamples: 0, maxDev: 0, collisions: 0, offPath: 0 };
+let remote = { enabled:false, keyboard_fallback:true, channels:{} };
+let prevDeliverBtn = false;
+
+// 物理
+let pos = new THREE.Vector3(0, 0, 0);
+let vel = new THREE.Vector3(0, 0, 0);
+let yaw = 0;
+let keys = {};
+
+// 科目状态
+let missionState = {};  // hover: holdAccum; spin: spun; figure8_hold: idx+holdAccum; figure8: pathDevSum
+
+// ---------- Three.js ----------
+let renderer, scene, camera, droneGroup, rotors = [];
+const clock = new THREE.Clock();
+
+function initThree() {
+  const canvas = document.getElementById('viewport');
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x87ceeb);
+  scene.fog = new THREE.Fog(0x87ceeb, 30, 80);
+
+  camera = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.1, 200);
+  camera.position.set(8, 6, 12);
+
+  // 灯光
+  const amb = new THREE.AmbientLight(0xffffff, 0.55);
+  scene.add(amb);
+  const sun = new THREE.DirectionalLight(0xffffff, 1.0);
+  sun.position.set(15, 25, 10);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.left = -20; sun.shadow.camera.right = 20;
+  sun.shadow.camera.top = 20; sun.shadow.camera.bottom = -20;
+  scene.add(sun);
+
+  buildStadium();
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth/window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+}
+
+// ---------- 体育场场景 ----------
+function buildStadium() {
+  // 地面草坪
+  const groundGeo = new THREE.CircleGeometry(25, 64);
+  const groundMat = new THREE.MeshLambertMaterial({ color: 0x4a7c3a });
+  const ground = new THREE.Mesh(groundGeo, groundMat);
+  ground.rotation.x = -Math.PI/2;
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  // 外圈跑道
+  const trackGeo = new THREE.RingGeometry(12, 18, 64);
+  const trackMat = new THREE.MeshLambertMaterial({ color: 0xb85c3a });
+  const track = new THREE.Mesh(trackGeo, trackMat);
+  track.rotation.x = -Math.PI/2;
+  track.position.y = 0.01;
+  track.receiveShadow = true;
+  scene.add(track);
+
+  // 看台（环形阶梯，简化为两个圆柱）
+  const stand1 = new THREE.Mesh(
+    new THREE.CylinderGeometry(22, 20, 3, 64, 1, true),
+    new THREE.MeshLambertMaterial({ color: 0x94a3b8, side: THREE.DoubleSide })
+  );
+  stand1.position.y = 1.5;
+  scene.add(stand1);
+  const stand2 = new THREE.Mesh(
+    new THREE.CylinderGeometry(24, 22, 1.5, 64, 1, true),
+    new THREE.MeshLambertMaterial({ color: 0x64748b, side: THREE.DoubleSide })
+  );
+  stand2.position.y = 3.75;
+  scene.add(stand2);
+
+  // 中心标记圆（悬停点参考）
+  const centerMark = new THREE.Mesh(
+    new THREE.RingGeometry(0.9, 1.0, 32),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })
+  );
+  centerMark.rotation.x = -Math.PI/2;
+  centerMark.position.y = 0.02;
+  scene.add(centerMark);
+}
+
+// ---------- 无人机模型 ----------
+function buildDrone(modelType) {
+  if (droneGroup) scene.remove(droneGroup);
+  rotors = [];
+  droneGroup = new THREE.Group();
+
+  // 机身
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(0.3, 0.12, 0.3),
+    new THREE.MeshLambertMaterial({ color: 0x1e293b })
+  );
+  body.castShadow = true;
+  droneGroup.add(body);
+
+  // 电机中心座
+  const hub = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.08, 0.1, 0.08, 12),
+    new THREE.MeshLambertMaterial({ color: 0x475569 })
+  );
+  hub.position.y = 0.08;
+  droneGroup.add(hub);
+
+  // 机臂 + 桨
+  const armLen = modelType === 'hexa' ? 0.45 : 0.4;
+  const armCount = modelType === 'hexa' ? 6 : 4;
+  const armGeo = new THREE.BoxGeometry(armLen*2, 0.04, 0.05);
+  const armMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+  const arm = new THREE.Mesh(armGeo, armMat);
+  arm.castShadow = true;
+  droneGroup.add(arm);
+
+  const motorGeo = new THREE.CylinderGeometry(0.05, 0.05, 0.06, 8);
+  const motorMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+  const propGeo = new THREE.BoxGeometry(0.28, 0.01, 0.04);
+  const propMat = new THREE.MeshLambertMaterial({ color: 0xef4444, transparent: true, opacity: 0.7 });
+
+  for (let i = 0; i < armCount; i++) {
+    const ang = (i / armCount) * Math.PI * 2 + (armCount === 4 ? Math.PI/4 : 0);
+    const mx = Math.cos(ang) * armLen;
+    const mz = Math.sin(ang) * armLen;
+    const motor = new THREE.Mesh(motorGeo, motorMat);
+    motor.position.set(mx, 0.05, mz);
+    motor.castShadow = true;
+    droneGroup.add(motor);
+    const prop = new THREE.Mesh(propGeo, propMat);
+    prop.position.set(mx, 0.1, mz);
+    droneGroup.add(prop);
+    rotors.push(prop);
+  }
+
+  // 货舱（物流机）
+  const cargo = new THREE.Mesh(
+    new THREE.BoxGeometry(0.25, 0.18, 0.25),
+    new THREE.MeshLambertMaterial({ color: 0xf59e0b })
+  );
+  cargo.position.y = -0.15;
+  cargo.castShadow = true;
+  droneGroup.add(cargo);
+
+  droneGroup.position.copy(pos);
+  scene.add(droneGroup);
+}
+
+// ---------- 遥控器 ----------
+let padWakeTries = 0;
+function readPad() {
+  if (!navigator.getGamepads) return null;
+  const pads = navigator.getGamepads();
+  for (const p of pads) if (p) return p;
+  return null;
+}
+function wakeGamepad() {
+  if (!navigator.getGamepads) return;
+  console.log('[gamepad] wake (user gesture), slots:',
+    Array.from(navigator.getGamepads()).map(p => p ? p.id : null));
+  // 持续轮询直到拿到设备（最多 15 秒），期间用户推任意摇杆即可激活
+  const start = Date.now();
+  const timer = setInterval(() => {
+    const p = readPad();
+    if (p) {
+      clearInterval(timer);
+      console.log('[gamepad] acquired:', p.id, 'axes=' + p.axes.length, 'buttons=' + p.buttons.length);
+    } else if (Date.now() - start > 15000) {
+      clearInterval(timer);
+      console.warn('[gamepad] 15s 内未检测到设备');
+    }
+  }, 100);
+}
+window.addEventListener('gamepadconnected', e => {
+  console.log('[gamepad] connected:', e.gamepad.id);
+});
+window.addEventListener('gamepaddisconnected', () => {
+  console.log('[gamepad] disconnected');
+});
+function readChannel(gp, ch) {
+  if (!ch) return 0;
+  let v = 0;
+  if (ch.type === 'axis') v = gp.axes[ch.index] || 0;
+  else if (gp.buttons[ch.index]) v = gp.buttons[ch.index].value || 0;
+  if (ch.invert) v = -v;
+  const dz = ch.deadzone || 0;
+  if (Math.abs(v) < dz) v = 0;
+  return v;
+}
+
+// ---------- 科目目标可视化 ----------
+function showTargets() {
+  // 清掉旧的目标
+  scene.children.filter(o => o.userData && o.userData.isTarget).forEach(o => scene.remove(o));
+  const type = mission.mission_type;
+  const sc = mission.scene || {};
+
+  if (type === 'hover' || type === 'spin') {
+    addTargetRing(sc.target || {x:0,y:0,z:1.5}, 0.3);
+  } else if (type === 'figure8_hold') {
+    (sc.targets || []).forEach(t => addTargetRing(t, 0.3));
+  } else if (type === 'figure8') {
+    const f = sc.figure8 || {r:2,d:6,z:1.5};
+    addFigure8Path(f);
+  }
+}
+function addTargetRing(t, r) {
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(r, r+0.1, 32),
+    new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.8 })
+  );
+  ring.rotation.x = -Math.PI/2;
+  ring.position.set(t.x, t.z, t.y);
+  ring.userData.isTarget = true;
+  scene.add(ring);
+  // 中心光柱
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.05, 0.05, t.z, 8, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.2, side: THREE.DoubleSide })
+  );
+  beam.position.set(t.x, t.z/2, t.y);
+  beam.userData.isTarget = true;
+  scene.add(beam);
+}
+function addFigure8Path(f) {
+  const r = f.r, d = f.d/2, z = f.z;
+  const pts = [];
+  // 两个相切圆：左圆中心 (-d, 0)，右圆中心 (d, 0)
+  for (let t = 0; t <= Math.PI*2; t += 0.1) {
+    // 上半圆从右到左（左圆）
+    pts.push(new THREE.Vector3(-d + r*Math.cos(Math.PI - t), z, r*Math.sin(Math.PI - t)));
+  }
+  for (let t = 0; t <= Math.PI*2; t += 0.1) {
+    pts.push(new THREE.Vector3(d + r*Math.cos(t), z, r*Math.sin(t)));
+  }
+  const geo = new THREE.BufferGeometry().setFromPoints(pts);
+  const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x22c55e, linewidth: 2 }));
+  line.userData.isTarget = true;
+  scene.add(line);
+}
+
+// ---------- 主循环 ----------
+function loop() {
+  if (finished) return;
+  requestAnimationFrame(loop);
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  if (started) {
+    elapsed += dt;
+    stepPhysics(dt);
+    updateMission(dt);
+  }
+  updateCamera();
+  rotorSpin(dt);
+  renderer.render(scene, camera);
+  updateHUD();
+  updateDebugPanel();
+}
+
+function rotorSpin(dt) {
+  const speed = started ? 30 : 5;
+  rotors.forEach((r, i) => { r.rotation.y += speed * dt * (i%2 ? 1 : -1); });
+}
+
+// ---------- 调试面板 ----------
+let dbgVisible = false;
+window.addEventListener('keydown', e => {
+  if (e.code === 'Backquote') {
+    dbgVisible = !dbgVisible;
+    document.getElementById('pad-debug').style.display = dbgVisible ? 'block' : 'none';
+  }
+});
+function updateDebugPanel() {
+  if (!dbgVisible) return;
+  const gp = readPad();
+  if (!gp) {
+    document.getElementById('dbg-axes').textContent = '未检测到设备';
+    return;
+  }
+  let axesHtml = '';
+  for (let i = 0; i < Math.min(gp.axes.length, 8); i++) {
+    const v = gp.axes[i];
+    const bar = Math.abs(v).toFixed(2);
+    const color = Math.abs(v) > 0.1 ? '#0f0' : '#555';
+    axesHtml += `axes[${i}] = <span style="color:${color}">${v.toFixed(3)}</span>  ${'█'.repeat(Math.round(Math.abs(v)*20))}<br>`;
+  }
+  document.getElementById('dbg-axes').innerHTML = axesHtml;
+
+  let btnsHtml = 'buttons: ';
+  for (let i = 0; i < Math.min(gp.buttons.length, 16); i++) {
+    const b = gp.buttons[i];
+    if (b.pressed) btnsHtml += `<span style="color:#f00">[${i}]</span> `;
+  }
+  document.getElementById('dbg-btns').innerHTML = btnsHtml;
+
+  // 当前映射读取到的值
+  const rp = readChannel(gp, remote.channels.pitch);
+  const rr = readChannel(gp, remote.channels.roll);
+  const ry = readChannel(gp, remote.channels.yaw);
+  const rt = readChannel(gp, remote.channels.throttle);
+  document.getElementById('dbg-mapped').innerHTML =
+    `映射: p=${remote.channels.pitch?.type}[${remote.channels.pitch?.index}] ` +
+    `r=${remote.channels.roll?.type}[${remote.channels.roll?.index}] ` +
+    `y=${remote.channels.yaw?.type}[${remote.channels.yaw?.index}] ` +
+    `t=${remote.channels.throttle?.type}[${remote.channels.throttle?.index}]<br>` +
+    `读取: pitch=${rp.toFixed(2)} roll=${rr.toFixed(2)} yaw=${ry.toFixed(2)} thr=${rt.toFixed(2)}<br>` +
+    `<span style="color:#94a3b8">remote.enabled=${remote.enabled}</span>`;
+}
+
+function updateCamera() {
+  // 第三人称跟随：在无人机后上方
+  const camOffset = new THREE.Vector3(
+    Math.sin(yaw) * 6, 4, Math.cos(yaw) * 6
+  );
+  camera.position.lerp(new THREE.Vector3(
+    pos.x + camOffset.x, pos.y + camOffset.y, pos.z + camOffset.z
+  ), 0.08);
+  camera.lookAt(pos.x, pos.y + 0.5, pos.z);
+}
+
+function stepPhysics(dt) {
+  // 键盘输入
+  let kbPitch = (keys['KeyW'] ? 1 : 0) - (keys['KeyS'] ? 1 : 0);
+  let kbRoll  = (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0);
+  let kbYaw   = (keys['KeyE'] ? 1 : 0) - (keys['KeyQ'] ? 1 : 0);
+  let kbThr   = (keys['ArrowUp'] ? 1 : 0) - (keys['ArrowDown'] ? 1 : 0);
+
+  let pitch = kbPitch, roll = kbRoll, yawCmd = kbYaw, thr = kbThr;
+  // 只要检测到 gamepad 设备就用遥控器（无论 enabled 开关），通道映射用用户保存的
+  const gp = readPad();
+  if (gp) {
+    const rp = readChannel(gp, remote.channels.pitch);
+    const rr = readChannel(gp, remote.channels.roll);
+    const ry = readChannel(gp, remote.channels.yaw);
+    const rt = readChannel(gp, remote.channels.throttle);
+    if (Math.abs(rp) > 0.05) pitch = rp;
+    if (Math.abs(rr) > 0.05) roll = rr;
+    if (Math.abs(ry) > 0.05) yawCmd = ry;
+    if (Math.abs(rt) > 0.05) thr = rt;
+    document.getElementById('hud-pad').textContent = '🎮 已连接';
+    document.getElementById('hud-pad').style.color = '#22c55e';
+  } else {
+    document.getElementById('hud-pad').textContent = remote.enabled ? '⚠ 推动摇杆激活' : '键盘模式';
+    document.getElementById('hud-pad').style.color = remote.enabled ? '#fbbf24' : '#94a3b8';
+  }
+
+  pitch = Math.max(-1, Math.min(1, pitch));
+  roll = Math.max(-1, Math.min(1, roll));
+  yawCmd = Math.max(-1, Math.min(1, yawCmd));
+  thr = Math.max(-1, Math.min(1, thr));
+
+  // yawCmd=1 期望右转（顺时针，从上方看）；Three.js rotation.y 正为逆时针
+  yaw -= yawCmd * 1.2 * dt;
+
+  // 身体坐标 → 世界坐标（Three.js: x 右, y 上, z 后）
+  // 无人机机头初始朝 -z，rotation.y=yaw 绕 y 轴旋转
+  // pitch>0 → 向机头方向飞；roll>0 → 向机身右方飞
+  const accel = 6;
+  const ax = (pitch * Math.sin(yaw) + roll * Math.cos(yaw)) * accel;
+  const az = (-pitch * Math.cos(yaw) + roll * Math.sin(yaw)) * accel;
+
+  vel.x += ax * dt;
+  vel.z += az * dt;
+  vel.y += thr * accel * dt;
+
+  // 阻尼
+  const drag = Math.exp(-1.2 * dt);
+  vel.x *= drag; vel.z *= drag; vel.y *= Math.exp(-1.5 * dt);
+
+  // 限速
+  const hspd = Math.hypot(vel.x, vel.z);
+  if (hspd > 5) { vel.x *= 5/hspd; vel.z *= 5/hspd; }
+  if (vel.y > 3) vel.y = 3; if (vel.y < -3) vel.y = -3;
+
+  pos.x += vel.x * dt;
+  pos.y += vel.y * dt;
+  pos.z += vel.z * dt;
+
+  // 地面/围栏限制
+  if (pos.y < 0) { pos.y = 0; vel.y = 0; }
+  const dist = Math.hypot(pos.x, pos.z);
+  if (dist > 12) {
+    const k = 12 / dist;
+    pos.x *= k; pos.z *= k;
+    vel.x *= -0.3; vel.z *= -0.3;
+    stats.collisions++;
+  }
+
+  droneGroup.position.copy(pos);
+  droneGroup.rotation.y = yaw;
+}
+
+// ---------- 科目逻辑 ----------
+function currentTarget() {
+  const sc = mission.scene || {};
+  if (mission.mission_type === 'hover' || mission.mission_type === 'spin') {
+    return sc.target || {x:0,y:0,z:1.5};
+  }
+  if (mission.mission_type === 'figure8_hold') {
+    const idx = missionState.holdIdx || 0;
+    const ts = sc.targets || [];
+    return ts[idx] || ts[0];
+  }
+  return null;
+}
+
+function updateMission(dt) {
+  const type = mission.mission_type;
+  const sc = mission.scene || {};
+  let dev = 0;
+
+  if (type === 'hover') {
+    const t = sc.target || {x:0,y:0,z:1.5};
+    dev = Math.hypot(pos.x - t.x, pos.z - t.y, (pos.y - t.z) * 0.5);
+    if (dev < 0.5) {
+      missionState.holdAccum = (missionState.holdAccum || 0) + dt;
+    } else {
+      missionState.holdAccum = 0;
+    }
+    if (missionState.holdAccum >= (sc.hold_sec || 60)) finish(false);
+  }
+  else if (type === 'spin') {
+    const t = sc.target || {x:0,y:0,z:1.5};
+    dev = Math.hypot(pos.x - t.x, pos.z - t.y, (pos.y - t.z) * 0.5);
+    // 记录累计旋转角度
+    if (!missionState.spinStartYaw) { missionState.spinStartYaw = yaw; missionState.spinAccum = 0; }
+    let dyaw = yaw - missionState.lastYaw;
+    if (dyaw > Math.PI) dyaw -= 2*Math.PI;
+    if (dyaw < -Math.PI) dyaw += 2*Math.PI;
+    missionState.spinAccum = (missionState.spinAccum || 0) + Math.abs(dyaw);
+    missionState.lastYaw = yaw;
+    if (missionState.spinAccum >= Math.PI * 2) finish(false);
+  }
+  else if (type === 'figure8_hold') {
+    const t = currentTarget();
+    dev = Math.hypot(pos.x - t.x, pos.z - t.y, (pos.y - t.z) * 0.5);
+    if (dev < 0.5) {
+      missionState.holdAccum = (missionState.holdAccum || 0) + dt;
+      if (missionState.holdAccum >= (sc.hold_sec_each || 5)) {
+        missionState.holdIdx = ((missionState.holdIdx || 0) + 1) % (sc.targets.length || 1);
+        missionState.holdAccum = 0;
+        missionState.rounds = (missionState.rounds || 0) + 1;
+        if (missionState.rounds >= 4) finish(false);  // 左右各 2 次
+      }
+    } else {
+      missionState.holdAccum = 0;
+    }
+  }
+  else if (type === 'figure8') {
+    const f = sc.figure8 || {r:2,d:6,z:1.5};
+    // 离最近的 8 字轨迹点距离
+    dev = distToFigure8(pos, f);
+    missionState.pathTime = (missionState.pathTime || 0) + dt;
+    // 绕一圈约需 2*π*r / 速度 ≈ 12 秒，飞 1.5 圈约 18 秒
+    if (missionState.pathTime > 25 && dev < 1.0) finish(false);
+  }
+
+  stats.devSum += dev * dt;
+  stats.devSamples++;
+  if (dev > stats.maxDev) stats.maxDev = dev;
+
+  // 更新偏差显示
+  const devEl = document.getElementById('dev-val');
+  devEl.textContent = dev.toFixed(2);
+  devEl.className = dev < 0.5 ? 'good' : dev < 1.5 ? 'warn' : 'bad';
+
+  // 超时
+  if (elapsed > mission.time_limit_sec) finish(true);
+}
+
+function distToFigure8(p, f) {
+  const r = f.r, d = f.d/2, z = f.z;
+  // 点到左圆/右圆的最近距离
+  const dl = Math.abs(Math.hypot(p.x + d, p.z) - r);
+  const dr = Math.abs(Math.hypot(p.x - d, p.z) - r);
+  const h = Math.abs(p.y - z);
+  return Math.min(dl, dr) + h * 0.5;
+}
+
+// ---------- HUD ----------
+function updateHUD() {
+  document.getElementById('hud-time').textContent = fmtTime(elapsed);
+  document.getElementById('hud-left').textContent = Math.max(0, mission.time_limit_sec - elapsed) + 's';
+  document.getElementById('hud-alt').textContent = pos.y.toFixed(1) + ' m';
+  document.getElementById('hud-spd').textContent = Math.hypot(vel.x, vel.z).toFixed(1) + ' m/s';
+  const deg = Math.round(((yaw * 180/Math.PI) % 360 + 360) % 360);
+  document.getElementById('hud-yaw').textContent = deg + '°';
+
+  // 进度
+  let prog = 0;
+  const type = mission.mission_type;
+  if (type === 'hover') prog = Math.min(100, (missionState.holdAccum||0) / (mission.scene.hold_sec||60) * 100);
+  else if (type === 'spin') prog = Math.min(100, (missionState.spinAccum||0) / (Math.PI*2) * 100);
+  else if (type === 'figure8_hold') prog = Math.min(100, (missionState.rounds||0) / 4 * 100);
+  else if (type === 'figure8') prog = Math.min(100, (missionState.pathTime||0) / 25 * 100);
+  document.getElementById('prog-fill').style.width = prog + '%';
+
+  // 提示
+  let hint = '';
+  if (type === 'hover') hint = '保持在红色圆圈上空，偏差<0.5m';
+  else if (type === 'spin') hint = '原地旋转 360°，位置不要飘';
+  else if (type === 'figure8_hold') hint = '飞到红圈悬停 5 秒，交替左右';
+  else if (type === 'figure8') hint = '沿绿色 8 字航线飞行，高度 1.5m';
+  document.getElementById('hud-hint').textContent = hint;
+}
+
+// ---------- 结束 ----------
+function manualFinish(timeoutAbort) {
+  if (!started || finished) return;
+  finish(!!timeoutAbort);
+}
+function quitTraining() {
+  if (!confirm('确定放弃本次训练？成绩不会保存。')) return;
+  location.href = './index.html';
+}
+
+async function finish(timeoutAbort) {
+  if (finished) return;
+  finished = true;
+  const avgDev = stats.devSamples ? stats.devSum / stats.devSamples : 99;
+  const payload = {
+    duration_sec: Math.round(elapsed),
+    landing_accuracy_m: Math.round(avgDev * 10) / 10,
+    collisions: stats.collisions,
+    off_path_count: stats.offPath,
+    battery_used_pct: Math.round((elapsed / mission.time_limit_sec) * 60),
+    waypoints_reached: 0,
+    waypoints_total: 0,
+    replay: { model: droneModel, avg_dev: avgDev, max_dev: stats.maxDev, timeout: !!timeoutAbort },
+    aborted: !!timeoutAbort,
+  };
+  try {
+    const result = await Api('POST', `/sessions/${sessionId}/submit`, payload);
+    alert(`训练完成！\n分数：${result.score}\n平均偏差：${avgDev.toFixed(2)}m\n最大偏差：${stats.maxDev.toFixed(2)}m`);
+    location.href = './index.html';
+  } catch (e) { alert('提交失败：' + e.message); }
+}
+
+// ---------- 启动 ----------
+async function init() {
+  try {
+    remote = await Api('GET', '/settings/remote');
+    const sess = await Api('POST', '/sessions/start', { mission_id: missionId, drone_model: droneModel });
+    sessionId = sess.id;
+    mission = await Api('GET', '/missions/' + missionId);
+    document.getElementById('hud-mission').textContent = mission.name;
+    document.getElementById('so-title').textContent = mission.name;
+    document.getElementById('so-desc').textContent = mission.description;
+    initThree();
+    buildDrone(droneModel);
+    showTargets();
+    document.getElementById('pick-' + droneModel).classList.add('selected');
+  } catch (e) {
+    alert('初始化失败：' + e.message);
+    setTimeout(() => location.href = './index.html', 1500);
+  }
+}
+
+function pickModel(m) {
+  droneModel = m;
+  document.getElementById('pick-quad').classList.toggle('selected', m === 'quad');
+  document.getElementById('pick-hexa').classList.toggle('selected', m === 'hexa');
+  document.getElementById('hud-model').textContent = m === 'quad' ? '四旋翼' : '六旋翼';
+  if (droneGroup) buildDrone(m);
+}
+
+async function beginTraining() {
+  // 关键：在用户手势同步上下文中激活 Gamepad API（新页面必须重新激活）
+  wakeGamepad();
+  document.getElementById('start-overlay').style.display = 'none';
+  started = true;
+  startTime = performance.now();
+  missionState = {};
+  clock.start();
+  loop();
+}
+
+// 键盘
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (['ArrowUp','ArrowDown','KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','Space'].includes(e.code)) e.preventDefault();
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+services:
+  ys-drone:
+    build: .
+    container_name: ys-drone
+    restart: unless-stopped
+    ports:
+      - "9100:8000"
+    volumes:
+      - ys_data:/app/backend/data
+      - ys_secret:/app/backend
+    environment:
+      - DB_PATH=/app/backend/data/trainer.db
+      - UPLOAD_DIR=/app/backend/data/uploads
+      - SECRET_KEY_FILE=/app/backend/data/.secret_key
+      - FRONTEND_DIR=/app/frontend
+      - CORS_ORIGINS=
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  ys_data:
+  ys_secret:

@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# 数据与密钥
+backend/data/
+backend/*.db
+backend/*.db-wal
+backend/*.db-shm
+backend/.secret_key
+backend/.env
+backend/.backups/
+
+# 系统
+.DS_Store

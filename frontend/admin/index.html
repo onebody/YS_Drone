@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>飞手训练系统 · 管理后台</title>
+<link rel="stylesheet" href="../common.css">
+</head>
+<body>
+
+<!-- 登录 -->
+<div id="view-login" class="login-wrap" style="display:none">
+  <div class="login-card">
+    <h2>管理后台登录</h2>
+    <div class="sub">仅管理员 / 教练可访问</div>
+    <div class="field"><label>用户名</label><input id="lu"></div>
+    <div class="field"><label>密码</label><input id="lp" type="password"></div>
+    <button class="btn" style="width:100%" onclick="doLogin()">登 录</button>
+  </div>
+</div>
+
+<!-- 主视图 -->
+<div id="view-main" style="display:none">
+  <div class="topbar">
+    <h1>🛸 飞手训练系统 · 管理后台</h1>
+    <div><span class="user" id="u-label"></span>
+      <button class="btn secondary small" onclick="logout()">退出</button></div>
+  </div>
+  <div class="container">
+    <div class="tabs">
+      <button data-t="dash" class="active" onclick="tab('dash')">仪表盘</button>
+      <button data-t="users" onclick="tab('users')">用户管理</button>
+      <button data-t="courses" onclick="tab('courses')">课程管理</button>
+      <button data-t="missions" onclick="tab('missions')">科目管理</button>
+      <button data-t="scores" onclick="tab('scores')">训练成绩</button>
+    </div>
+
+    <div id="tab-dash">
+      <div class="grid cols-4">
+        <div class="card"><h3 id="d-users">-</h3><p style="color:var(--muted)">学员总数</p></div>
+        <div class="card"><h3 id="d-sessions">-</h3><p style="color:var(--muted)">训练记录</p></div>
+        <div class="card"><h3 id="d-avg">-</h3><p style="color:var(--muted)">平均成绩</p></div>
+        <div class="card"><h3 id="d-missions">-</h3><p style="color:var(--muted)">训练科目</p></div>
+      </div>
+    </div>
+
+    <div id="tab-users" style="display:none">
+      <div class="card">
+        <h3 style="margin-bottom:12px">新建用户</h3>
+        <div style="display:grid;grid-template-columns:2fr 2fr 1.5fr 1.5fr 1fr;gap:10px">
+          <input id="nu-u" placeholder="用户名">
+          <input id="nu-p" placeholder="密码(≥8位)" type="password">
+          <select id="nu-r"><option value="student">学员</option><option value="coach">教练</option><option value="admin">管理员</option></select>
+          <input id="nu-n" placeholder="昵称">
+          <button class="btn" onclick="createUser()">创建</button>
+        </div>
+      </div>
+      <div class="card">
+        <table><thead><tr><th>ID</th><th>用户名</th><th>角色</th><th>昵称</th><th>电话</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody id="users-tbody"></tbody></table>
+      </div>
+    </div>
+
+    <div id="tab-courses" style="display:none">
+      <div class="card">
+        <h3 style="margin-bottom:12px">新建课程</h3>
+        <div class="field"><label>标题</label><input id="nc-title"></div>
+        <div class="field"><label>分类</label><input id="nc-cat" value="theory"></div>
+        <div class="field"><label>简介</label><input id="nc-summary"></div>
+        <div class="field"><label>正文（Markdown）</label><textarea id="nc-body" rows="6"></textarea></div>
+        <button class="btn" onclick="createCourse()">创建课程</button>
+      </div>
+      <div class="card">
+        <table><thead><tr><th>ID</th><th>标题</th><th>分类</th><th>排序</th><th>发布</th><th>操作</th></tr></thead>
+        <tbody id="courses-tbody"></tbody></table>
+      </div>
+    </div>
+
+    <div id="tab-missions" style="display:none">
+      <div class="card">
+        <h3 style="margin-bottom:12px">新建科目</h3>
+        <div style="display:grid;grid-template-columns:2fr 1.5fr 1fr;gap:10px">
+          <input id="nm-name" placeholder="科目名称">
+          <select id="nm-type">
+            <option value="basic_takeoff">基础起降</option>
+            <option value="basic_hover">定点悬停</option>
+            <option value="route_navigation">航线飞行</option>
+            <option value="cargo_delivery">作业配送</option>
+            <option value="emergency_gps_loss">GPS丢失</option>
+            <option value="emergency_wind">强风应急</option>
+          </select>
+          <select id="nm-diff"><option value="1">难度1</option><option value="2">难度2</option><option value="3">难度3</option><option value="4">难度4</option><option value="5">难度5</option></select>
+        </div>
+        <div class="field" style="margin-top:10px"><label>描述</label><input id="nm-desc"></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div class="field"><label>限时（秒）</label><input id="nm-time" type="number" value="300"></div>
+          <div class="field"><label>载重 kg</label><input id="nm-cargo" type="number" value="0" step="0.1"></div>
+        </div>
+        <div class="field"><label>场景 JSON（{width,height,wind:{x,y},obstacles:[],start:{x,y,alt}}）</label>
+          <textarea id="nm-scene" rows="4">{"width":1200,"height":800,"wind":{"x":0,"y":0},"obstacles":[],"start":{"x":600,"y":600,"alt":0}}</textarea></div>
+        <div class="field"><label>航点 JSON（[{x,y,alt,radius,action}]）</label>
+          <textarea id="nm-wps" rows="4">[{"x":600,"y":600,"alt":30,"radius":25,"action":"hover"},{"x":600,"y":600,"alt":0,"radius":15,"action":"land"}]</textarea></div>
+        <button class="btn" onclick="createMission()">创建科目</button>
+      </div>
+      <div class="card">
+        <table><thead><tr><th>ID</th><th>名称</th><th>类型</th><th>难度</th><th>航点</th><th>限时</th><th>操作</th></tr></thead>
+        <tbody id="missions-tbody"></tbody></table>
+      </div>
+    </div>
+
+    <div id="tab-scores" style="display:none">
+      <div class="card">
+        <table><thead><tr><th>ID</th><th>学员</th><th>科目</th><th>分数</th><th>用时</th><th>偏差</th><th>碰撞</th><th>时间</th><th>教练批注</th></tr></thead>
+        <tbody id="scores-tbody"></tbody></table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="../common.js"></script>
+<script>
+async function doLogin() {
+  try {
+    const data = await Api('POST', '/auth/login', {
+      username: document.getElementById('lu').value.trim(),
+      password: document.getElementById('lp').value,
+    });
+    if (!['admin', 'coach'].includes(data.user.role)) {
+      toast('该账号无管理权限'); return;
+    }
+    Auth.set(data.token, data.user);
+    enter();
+  } catch (e) { toast(e.message); }
+}
+function logout() { Auth.clear(); location.reload(); }
+
+function enter() {
+  const u = Auth.user();
+  document.getElementById('u-label').textContent = `${u.nickname || u.username}（${u.role}）`;
+  document.getElementById('view-login').style.display = 'none';
+  document.getElementById('view-main').style.display = 'block';
+  loadDash(); loadUsers(); loadCourses(); loadMissions(); loadScores();
+}
+function tab(t) {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.t === t));
+  ['dash','users','courses','missions','scores'].forEach(x =>
+    document.getElementById('tab-' + x).style.display = x === t ? 'block' : 'none');
+  if (t === 'dash') loadDash();
+  if (t === 'users') loadUsers();
+  if (t === 'courses') loadCourses();
+  if (t === 'missions') loadMissions();
+  if (t === 'scores') loadScores();
+}
+
+async function loadDash() {
+  const users = await Api('GET', '/admin/users');
+  const scores = await Api('GET', '/sessions');
+  const missions = await Api('GET', '/missions');
+  const done = scores.filter(s => s.status === 'completed');
+  document.getElementById('d-users').textContent = users.filter(u => u.role === 'student').length;
+  document.getElementById('d-sessions').textContent = done.length;
+  document.getElementById('d-avg').textContent = done.length
+    ? Math.round(done.reduce((a,b) => a+b.score, 0) / done.length) : '--';
+  document.getElementById('d-missions').textContent = missions.length;
+}
+
+async function loadUsers() {
+  const users = await Api('GET', '/admin/users');
+  document.getElementById('users-tbody').innerHTML = users.map(u => `
+    <tr><td>${u.id}</td><td>${u.username}</td>
+    <td><span class="tag ${u.role==='admin'?'red':u.role==='coach'?'orange':''}">${u.role}</span></td>
+    <td>${u.nickname}</td><td>${u.phone}</td>
+    <td>${u.is_active ? '✅' : '⛔'}</td>
+    <td>
+      <button class="btn small secondary" onclick="resetPwd(${u.id})">重置密码</button>
+      <button class="btn small danger" onclick="toggleActive(${u.id}, ${!u.is_active})">${u.is_active?'禁用':'启用'}</button>
+    </td></tr>`).join('');
+}
+async function createUser() {
+  try {
+    await Api('POST', '/admin/users', {
+      username: document.getElementById('nu-u').value.trim(),
+      password: document.getElementById('nu-p').value,
+      role: document.getElementById('nu-r').value,
+      nickname: document.getElementById('nu-n').value.trim(),
+    });
+    toast('已创建'); loadUsers();
+  } catch (e) { toast(e.message); }
+}
+async function resetPwd(id) {
+  const p = prompt('输入新密码（≥8位）');
+  if (!p) return;
+  try { await Api('POST', `/admin/users/${id}/reset-password`, { new_password: p }); toast('已重置'); }
+  catch (e) { toast(e.message); }
+}
+async function toggleActive(id, active) {
+  try { await Api('PATCH', `/admin/users/${id}`, { is_active: active }); loadUsers(); }
+  catch (e) { toast(e.message); }
+}
+
+async function loadCourses() {
+  const list = await Api('GET', '/courses');
+  document.getElementById('courses-tbody').innerHTML = list.map(c => `
+    <tr><td>${c.id}</td><td>${c.title}</td><td>${c.category}</td>
+    <td>${c.sort_order}</td><td>${c.is_published?'✅':'📕'}</td>
+    <td><button class="btn small danger" onclick="delCourse(${c.id})">删除</button></td></tr>`).join('');
+}
+async function createCourse() {
+  try {
+    await Api('POST', '/admin/courses', {
+      title: document.getElementById('nc-title').value,
+      category: document.getElementById('nc-cat').value,
+      summary: document.getElementById('nc-summary').value,
+      body: document.getElementById('nc-body').value,
+    });
+    toast('已创建'); loadCourses();
+  } catch (e) { toast(e.message); }
+}
+async function delCourse(id) {
+  if (!confirm('确认删除？')) return;
+  await Api('DELETE', '/admin/courses/' + id); loadCourses();
+}
+
+async function loadMissions() {
+  const list = await Api('GET', '/missions');
+  document.getElementById('missions-tbody').innerHTML = list.map(m => `
+    <tr><td>${m.id}</td><td>${m.name}</td><td>${m.mission_type}</td>
+    <td>${m.difficulty}</td><td>${m.waypoints_count}</td><td>${m.time_limit_sec}s</td>
+    <td><button class="btn small danger" onclick="delMission(${m.id})">删除</button></td></tr>`).join('');
+}
+async function createMission() {
+  try {
+    const scene = JSON.parse(document.getElementById('nm-scene').value);
+    const waypoints = JSON.parse(document.getElementById('nm-wps').value);
+    await Api('POST', '/admin/missions', {
+      name: document.getElementById('nm-name').value,
+      mission_type: document.getElementById('nm-type').value,
+      difficulty: parseInt(document.getElementById('nm-diff').value),
+      description: document.getElementById('nm-desc').value,
+      time_limit_sec: parseInt(document.getElementById('nm-time').value),
+      cargo_capacity_kg: parseFloat(document.getElementById('nm-cargo').value),
+      scene, waypoints,
+    });
+    toast('已创建'); loadMissions();
+  } catch (e) { toast('创建失败：' + e.message); }
+}
+async function delMission(id) {
+  if (!confirm('确认删除？')) return;
+  await Api('DELETE', '/admin/missions/' + id); loadMissions();
+}
+
+async function loadScores() {
+  const list = await Api('GET', '/sessions');
+  document.getElementById('scores-tbody').innerHTML = list.map(s => `
+    <tr><td>${s.id}</td><td>${s.nickname||s.username}</td><td>${s.mission_name}</td>
+    <td><b>${s.score}</b></td><td>${fmtTime(s.duration_sec)}</td>
+    <td>${s.landing_accuracy_m.toFixed(1)}m</td><td>${s.collisions}</td>
+    <td>${(s.finished_at||'').slice(0,16).replace('T',' ')}</td>
+    <td style="max-width:200px">
+      <div style="font-size:12px;color:var(--muted)">${s.feedback || '—'}</div>
+      <button class="btn small secondary" onclick="fb(${s.id}, '${(s.feedback||'').replace(/'/g,"\\'")}')">批注</button>
+    </td></tr>`).join('');
+}
+async function fb(id, old) {
+  const f = prompt('教练批注：', old);
+  if (f === null) return;
+  await Api('POST', `/sessions/${id}/feedback`, { feedback: f });
+  toast('已保存'); loadScores();
+}
+
+if (!Auth.needLogin()) {
+  const u = Auth.user();
+  if (u && ['admin','coach'].includes(u.role)) enter();
+  else { Auth.clear(); document.getElementById('view-login').style.display = 'flex'; }
+} else {
+  document.getElementById('view-login').style.display = 'flex';
+}
+document.getElementById('lp').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+</script>
+</body>
+</html>

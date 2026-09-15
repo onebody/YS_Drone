@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>飞行模拟器 - 物流无人机训练</title>
+<link rel="stylesheet" href="../common.css">
+<style>
+  body { background: #0f172a; color: #e2e8f0; overflow: hidden; }
+  .sim-layout { display: flex; height: 100vh; }
+  .sim-canvas-wrap { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; padding: 10px; }
+  canvas { background: #1e293b; border-radius: 8px; max-width: 100%; max-height: 100%; box-shadow: 0 0 30px rgba(0,0,0,.5); }
+  .hud {
+    width: 280px; background: #1e293b; padding: 16px;
+    border-left: 1px solid #334155; overflow-y: auto;
+  }
+  .hud h2 { font-size: 14px; color: #94a3b8; margin-bottom: 12px; font-weight: 500; }
+  .hud-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #334155; font-size: 14px; }
+  .hud-row .v { font-family: monospace; font-size: 16px; color: #fbbf24; }
+  .gauge { margin: 12px 0; }
+  .gauge .bar { height: 8px; background: #334155; border-radius: 4px; overflow: hidden; }
+  .gauge .bar > div { height: 100%; background: #22c55e; transition: width .2s; }
+  .gauge .bar.warn > div { background: #f59e0b; }
+  .gauge .bar.danger > div { background: #ef4444; }
+  .ctrl-help { font-size: 12px; color: #94a3b8; line-height: 1.8; margin-top: 16px; }
+  .ctrl-help kbd {
+    background: #334155; padding: 1px 6px; border-radius: 3px;
+    font-family: monospace; color: #e2e8f0;
+  }
+  .btn-end { width: 100%; margin-top: 12px; background: #ef4444; }
+  .btn-end:hover { background: #dc2626; }
+  .banner {
+    position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+    background: #ef4444; color: #fff; padding: 8px 20px;
+    border-radius: 20px; font-weight: 600; display: none;
+  }
+  /* 移动端虚拟摇杆 */
+  .touch-pad { display: none; position: absolute; bottom: 20px; left: 20px; right: 20px; }
+  .touch-btns { display: flex; justify-content: space-between; }
+  .touch-btns button {
+    width: 60px; height: 60px; border-radius: 50%;
+    background: rgba(255,255,255,.15); color: #fff;
+    border: 1px solid rgba(255,255,255,.3); font-size: 18px;
+  }
+  @media (max-width: 768px) {
+    .sim-layout { flex-direction: column; }
+    .hud { width: 100%; height: auto; max-height: 40vh; }
+    .touch-pad { display: block; }
+  }
+  .result-modal {
+    position: fixed; inset: 0; background: rgba(0,0,0,.8);
+    display: none; align-items: center; justify-content: center; z-index: 100;
+  }
+  .result-card {
+    background: #1e293b; padding: 30px; border-radius: 12px;
+    width: 420px; max-width: 90vw; text-align: center;
+  }
+  .result-card .score-big { font-size: 64px; font-weight: 700; color: #fbbf24; }
+</style>
+</head>
+<body>
+<div class="sim-layout">
+  <div class="sim-canvas-wrap">
+    <canvas id="cv" width="1200" height="800"></canvas>
+    <div class="banner" id="gps-banner">⚠ GPS 信号丢失 · 姿态/目视飞行</div>
+    <div class="touch-pad">
+      <div class="touch-btns">
+        <button data-k="ArrowUp">↑</button>
+        <button data-k="KeyW">W</button>
+        <button data-k="Space">投</button>
+        <button data-k="KeyS">S</button>
+        <button data-k="ArrowDown">↓</button>
+      </div>
+    </div>
+  </div>
+  <div class="hud">
+    <h2>任务：<span id="hud-mission" style="color:#e2e8f0">--</span></h2>
+    <div class="hud-row"><span>用时</span><span class="v" id="hud-time">0:00</span></div>
+    <div class="hud-row"><span>剩余时间</span><span class="v" id="hud-left">--</span></div>
+    <div class="hud-row"><span>高度</span><span class="v" id="hud-alt">0 m</span></div>
+    <div class="hud-row"><span>水平速度</span><span class="v" id="hud-spd">0 m/s</span></div>
+    <div class="hud-row"><span>航向</span><span class="v" id="hud-yaw">0°</span></div>
+    <div class="hud-row"><span>当前航点</span><span class="v" id="hud-wp">-</span></div>
+    <div class="hud-row"><span>航点进度</span><span class="v" id="hud-wpcount">0/0</span></div>
+    <div class="hud-row"><span>碰撞</span><span class="v" id="hud-coll">0</span></div>
+    <div class="hud-row"><span>遥控器</span><span class="v" id="hud-pad" style="font-size:13px;color:#94a3b8">未启用</span></div>
+    <div class="gauge">
+      <div style="font-size:12px;color:#94a3b8;margin-bottom:4px">电量</div>
+      <div class="bar" id="bat-bar"><div style="width:100%"></div></div>
+    </div>
+    <div class="gauge">
+      <div style="font-size:12px;color:#94a3b8;margin-bottom:4px">货物</div>
+      <div id="cargo-state" style="font-size:14px;color:#22c55e">已挂载 2.0kg</div>
+    </div>
+    <button class="btn btn-end" onclick="endTraining(false)">结束训练</button>
+    <div class="ctrl-help">
+      <div><kbd>W</kbd><kbd>S</kbd> 前后（俯仰）</div>
+      <div><kbd>A</kbd><kbd>D</kbd> 左右（横滚）</div>
+      <div><kbd>Q</kbd><kbd>E</kbd> 转向（偏航）</div>
+      <div><kbd>↑</kbd><kbd>↓</kbd> 升降（油门）</div>
+      <div><kbd>Space</kbd> 投放货物</div>
+    </div>
+  </div>
+</div>
+
+<div class="result-modal" id="result-modal">
+  <div class="result-card">
+    <h2 style="color:#94a3b8;margin-bottom:8px">训练完成</h2>
+    <div class="score-big" id="rm-score">0</div>
+    <p style="color:#94a3b8;margin:10px 0 20px" id="rm-detail"></p>
+    <button class="btn" onclick="backHome()">返回训练首页</button>
+  </div>
+</div>
+
+<script src="../common.js"></script>
+<script>
+if (Auth.needLogin()) throw new Error('need login');
+
+const params = new URLSearchParams(location.search);
+const missionId = parseInt(params.get('mission_id') || '0');
+
+// ---------- 物理参数 ----------
+const ACCEL = 25;        // 水平加速度 m/s²（缩放后像素/s²，场景按 1px=1m 近似）
+const ALT_ACCEL = 15;
+const DRAG = 0.6;
+const ALT_DRAG = 1.2;
+const MAX_V = 35;
+const DT = 1 / 60;
+
+// 模拟状态
+let mission = null;
+let sessionId = null;
+let drone = null;        // {x,y,alt,vx,vy,v_alt,yaw}
+let keys = {};
+let startedAt = 0;
+let elapsed = 0;
+let currentWp = 0;
+let stats = { collisions: 0, offPath: 0, battery: 100, delivered: false, landed: false };
+let gpsLost = false;
+let finished = false;
+let lastFrame = 0;
+let offPathFlag = false; // 防止每帧都累计越线
+
+// 遥控器配置
+let remote = { enabled: false, keyboard_fallback: true, channels: {} };
+let prevDeliverBtn = false;
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+
+// ---------- 初始化 ----------
+async function init() {
+  try {
+    // 0. 加载遥控器配置
+    try { remote = await Api('GET', '/settings/remote'); } catch(e) {}
+    // 1. 创建会话
+    const sess = await Api('POST', '/sessions/start', { mission_id: missionId });
+    sessionId = sess.id;
+    // 2. 加载科目详情
+    mission = await Api('GET', '/missions/' + missionId);
+    document.getElementById('hud-mission').textContent = mission.name;
+    document.getElementById('hud-left').textContent = mission.time_limit_sec + 's';
+
+    const s = mission.scene || {};
+    if (s.width) cv.width = s.width;
+    if (s.height) cv.height = s.height;
+    const start = s.start || { x: cv.width/2, y: cv.height/2, alt: 0 };
+    drone = {
+      x: start.x, y: start.y, alt: start.alt,
+      vx: 0, vy: 0, v_alt: 0, yaw: -Math.PI / 2,
+    };
+    if (mission.cargo_capacity_kg > 0) {
+      document.getElementById('cargo-state').textContent =
+        `已挂载 ${mission.cargo_capacity_kg}kg · 按空格投放`;
+    } else {
+      document.getElementById('cargo-state').textContent = '无货物';
+    }
+    startedAt = performance.now();
+    requestAnimationFrame(loop);
+  } catch (e) {
+    toast('初始化失败：' + e.message);
+    setTimeout(() => location.href = './index.html', 1500);
+  }
+}
+
+// ---------- 键盘 ----------
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (['ArrowUp','ArrowDown','Space','KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE'].includes(e.code))
+    e.preventDefault();
+  if (e.code === 'Space') tryDeliver();
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+// 触屏按钮
+document.querySelectorAll('.touch-btns button').forEach(btn => {
+  const k = btn.dataset.k;
+  const on = e => { e.preventDefault(); keys[k] = true; if (k === 'Space') tryDeliver(); };
+  const off = e => { e.preventDefault(); keys[k] = false; };
+  btn.addEventListener('touchstart', on); btn.addEventListener('touchend', off);
+  btn.addEventListener('mousedown', on); btn.addEventListener('mouseup', off);
+});
+
+function tryDeliver() {
+  if (mission && mission.cargo_capacity_kg > 0 && !stats.delivered) {
+    stats.delivered = true;
+    document.getElementById('cargo-state').textContent = '✅ 已投放';
+    toast('货物已投放');
+  }
+}
+
+// ---------- 遥控器（Web Gamepad API） ----------
+function readPad() {
+  if (!navigator.getGamepads) return null;
+  const pads = navigator.getGamepads();
+  for (const p of pads) if (p) return p;
+  return null;
+}
+
+function readChannel(gp, ch) {
+  if (!ch) return 0;
+  let v = 0;
+  if (ch.type === 'axis') v = gp.axes[ch.index] || 0;
+  else if (gp.buttons[ch.index]) v = gp.buttons[ch.index].value || 0;
+  if (ch.invert) v = -v;
+  const dz = ch.deadzone || 0;
+  if (Math.abs(v) < dz) v = 0;
+  return v;
+}
+
+// 合并遥控器与键盘：遥控器值非零时优先，否则用键盘
+function mergeInput(rcVal, kbVal) {
+  if (Math.abs(rcVal) > 0.01) return rcVal;
+  return kbVal;
+}
+
+// ---------- 物理 ----------
+function step(dt) {
+  // 键盘输入
+  let kbPitch = (keys['KeyW'] ? 1 : 0) - (keys['KeyS'] ? 1 : 0);
+  let kbRoll  = (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0);
+  let kbYaw   = (keys['KeyE'] ? 1 : 0) - (keys['KeyQ'] ? 1 : 0);
+  let kbThr   = (keys['ArrowUp'] ? 1 : 0) - (keys['ArrowDown'] ? 1 : 0);
+
+  // 遥控器输入
+  let pitch = kbPitch, roll = kbRoll, yawCmd = kbYaw, throttle = kbThr;
+  let padConnected = false;
+  if (remote.enabled) {
+    const gp = readPad();
+    if (gp) {
+      padConnected = true;
+      pitch = mergeInput(readChannel(gp, remote.channels.pitch), kbPitch);
+      roll  = mergeInput(readChannel(gp, remote.channels.roll), kbRoll);
+      yawCmd = mergeInput(readChannel(gp, remote.channels.yaw), kbYaw);
+      throttle = mergeInput(readChannel(gp, remote.channels.throttle), kbThr);
+      // 投放按钮（边沿触发）
+      if (remote.channels.deliver && remote.channels.deliver.type === 'button') {
+        const btn = gp.buttons[remote.channels.deliver.index];
+        const pressed = btn ? !!btn.pressed : false;
+        if (pressed && !prevDeliverBtn) tryDeliver();
+        prevDeliverBtn = pressed;
+      }
+    }
+  }
+  // 归一化到 [-1, 1]
+  pitch = Math.max(-1, Math.min(1, pitch));
+  roll = Math.max(-1, Math.min(1, roll));
+  yawCmd = Math.max(-1, Math.min(1, yawCmd));
+  throttle = Math.max(-1, Math.min(1, throttle));
+  // 暴露给 HUD
+  window._padConnected = padConnected;
+
+  drone.yaw += yawCmd * 1.5 * dt;
+
+  // body → world
+  const ax = Math.cos(drone.yaw) * pitch * ACCEL - Math.sin(drone.yaw) * roll * ACCEL;
+  const ay = Math.sin(drone.yaw) * pitch * ACCEL + Math.cos(drone.yaw) * roll * ACCEL;
+
+  const wind = (mission.scene && mission.scene.wind) || { x: 0, y: 0 };
+  drone.vx += (ax + (gpsLost ? wind.x * 1.5 : wind.x)) * dt;
+  drone.vy += (ay + (gpsLost ? wind.y * 1.5 : wind.y)) * dt;
+
+  const dragK = Math.exp(-DRAG * dt);
+  drone.vx *= dragK; drone.vy *= dragK;
+
+  const spd = Math.hypot(drone.vx, drone.vy);
+  if (spd > MAX_V) { drone.vx *= MAX_V / spd; drone.vy *= MAX_V / spd; }
+
+  drone.x += drone.vx * dt;
+  drone.y += drone.vy * dt;
+
+  // 高度
+  drone.v_alt += throttle * ALT_ACCEL * dt;
+  drone.v_alt *= Math.exp(-ALT_DRAG * dt);
+  drone.alt += drone.v_alt * dt;
+  if (drone.alt < 0) { drone.alt = 0; drone.v_alt = 0; }
+
+  // 电量消耗
+  const drain = 0.15 + Math.abs(throttle) * 0.25 + spd * 0.008;
+  stats.battery = Math.max(0, stats.battery - drain * dt);
+
+  // GPS 丢失
+  const gpsLossAt = (mission.scene && mission.scene.gps_loss_at);
+  if (!gpsLost && gpsLossAt && elapsed > gpsLossAt) {
+    gpsLost = true;
+    document.getElementById('gps-banner').style.display = 'block';
+  }
+
+  // 越界/障碍物碰撞
+  const W = cv.width, H = cv.height;
+  if (drone.x < 0 || drone.x > W || drone.y < 0 || drone.y > H) {
+    drone.x = Math.max(0, Math.min(W, drone.x));
+    drone.y = Math.max(0, Math.min(H, drone.y));
+    drone.vx *= -0.3; drone.vy *= -0.3;
+    registerCollision();
+  }
+  const obs = (mission.scene && mission.scene.obstacles) || [];
+  for (const o of obs) {
+    if (drone.x > o.x && drone.x < o.x + o.w && drone.y > o.y && drone.y < o.y + o.h) {
+      registerCollision();
+      // 弹开
+      drone.vx *= -0.5; drone.vy *= -0.5;
+    }
+  }
+
+  // 航点检测
+  const wps = mission.waypoints || [];
+  if (currentWp < wps.length) {
+    const wp = wps[currentWp];
+    const d = Math.hypot(drone.x - wp.x, drone.y - wp.y);
+    const altOk = Math.abs(drone.alt - wp.alt) < 12;
+    if (d < wp.radius && altOk) {
+      if (wp.action === 'deliver' && !stats.delivered) {
+        // 需要投放
+      } else if (wp.action === 'land') {
+        if (drone.alt < 3) {
+          stats.landed = true;
+          currentWp++;
+        }
+      } else {
+        currentWp++;
+      }
+    }
+  }
+
+  // 航点偏离统计（简化：连续 3 秒不在当前航点附近且在飞行 → 每 5 秒累计一次）
+  if (currentWp < wps.length) {
+    const wp = wps[currentWp];
+    const d = Math.hypot(drone.x - wp.x, drone.y - wp.y);
+    if (d > wp.radius * 4 && spd > 3) {
+      if (!offPathFlag) {
+        offPathFlag = true;
+        stats.offPath++;
+      }
+    } else {
+      offPathFlag = false;
+    }
+  }
+
+  // 完成判定
+  if (currentWp >= wps.length && stats.landed) {
+    finish(false);
+  }
+  // 超时
+  if (elapsed > mission.time_limit_sec) {
+    finish(true);
+  }
+}
+
+function registerCollision() {
+  stats.collisions++;
+  ctx.fillStyle = 'rgba(239,68,68,.3)';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+}
+
+// ---------- 渲染 ----------
+function draw() {
+  const W = cv.width, H = cv.height;
+  // 地面
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#1e3a5f');
+  grad.addColorStop(1, '#0f2540');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // 网格
+  ctx.strokeStyle = 'rgba(255,255,255,.05)';
+  for (let x = 0; x < W; x += 50) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 0; y < H; y += 50) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+  // 障碍物
+  const obs = (mission.scene && mission.scene.obstacles) || [];
+  for (const o of obs) {
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(o.x, o.y, o.w, o.h);
+    ctx.strokeStyle = '#94a3b8';
+    ctx.strokeRect(o.x, o.y, o.w, o.h);
+    if (o.label) {
+      ctx.fillStyle = '#cbd5e1'; ctx.font = '12px sans-serif';
+      ctx.fillText(o.label, o.x + 4, o.y + 14);
+    }
+  }
+
+  // 航点
+  const wps = mission.waypoints || [];
+  wps.forEach((wp, i) => {
+    const done = i < currentWp;
+    const current = i === currentWp;
+    ctx.beginPath();
+    ctx.arc(wp.x, wp.y, wp.radius, 0, Math.PI * 2);
+    ctx.fillStyle = done ? 'rgba(34,197,94,.2)' : current ? 'rgba(251,191,36,.25)' : 'rgba(148,163,184,.15)';
+    ctx.fill();
+    ctx.strokeStyle = done ? '#22c55e' : current ? '#fbbf24' : '#64748b';
+    ctx.lineWidth = current ? 3 : 1.5;
+    ctx.stroke();
+    // 标号
+    ctx.fillStyle = done ? '#22c55e' : current ? '#fbbf24' : '#94a3b8';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.fillText(String(i + 1), wp.x - 4, wp.y + 5);
+    if (!gpsLost) {
+      ctx.font = '11px sans-serif';
+      ctx.fillStyle = '#94a3b8';
+      const act = { pass: '', land: '降落', deliver: '投放', hover: '悬停' }[wp.action] || '';
+      ctx.fillText(`${wp.alt}m ${act}`, wp.x + wp.radius + 6, wp.y + 4);
+    }
+  });
+
+  // 无人机
+  ctx.save();
+  ctx.translate(drone.x, drone.y);
+  ctx.rotate(drone.yaw + Math.PI / 2);
+  // 机身
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.arc(0, 0, 8, 0, Math.PI * 2);
+  ctx.fill();
+  // 机头
+  ctx.fillStyle = '#ef4444';
+  ctx.beginPath();
+  ctx.moveTo(0, -12); ctx.lineTo(-4, -5); ctx.lineTo(4, -5);
+  ctx.closePath(); ctx.fill();
+  // 货物
+  if (mission.cargo_capacity_kg > 0 && !stats.delivered) {
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(-5, 10, 10, 8);
+  }
+  ctx.restore();
+
+  // GPS 丢失遮罩
+  if (gpsLost) {
+    ctx.fillStyle = 'rgba(0,0,0,.35)';
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
+// ---------- HUD ----------
+function updateHUD() {
+  document.getElementById('hud-time').textContent = fmtTime(elapsed);
+  document.getElementById('hud-left').textContent =
+    Math.max(0, mission.time_limit_sec - elapsed) + 's';
+  document.getElementById('hud-alt').textContent = drone.alt.toFixed(1) + ' m';
+  document.getElementById('hud-spd').textContent = Math.hypot(drone.vx, drone.vy).toFixed(1) + ' m/s';
+  const deg = Math.round(((drone.yaw * 180 / Math.PI) % 360 + 360) % 360);
+  document.getElementById('hud-yaw').textContent = deg + '°';
+  const wps = mission.waypoints || [];
+  document.getElementById('hud-wp').textContent =
+    currentWp < wps.length ? `WP${currentWp + 1}` : '完成';
+  document.getElementById('hud-wpcount').textContent = `${Math.min(currentWp, wps.length)}/${wps.length}`;
+  document.getElementById('hud-coll').textContent = stats.collisions;
+
+  const bat = document.getElementById('bat-bar');
+  bat.firstElementChild.style.width = stats.battery + '%';
+  bat.className = 'bar' + (stats.battery < 20 ? ' danger' : stats.battery < 40 ? ' warn' : '');
+
+  // 遥控器状态
+  const padEl = document.getElementById('hud-pad');
+  if (!remote.enabled) {
+    padEl.textContent = '键盘模式';
+    padEl.style.color = '#94a3b8';
+  } else if (window._padConnected) {
+    padEl.textContent = '🎮 已连接';
+    padEl.style.color = '#22c55e';
+  } else {
+    padEl.textContent = '⚠ 未检测到遥控器';
+    padEl.style.color = '#ef4444';
+  }
+}
+
+// ---------- 主循环 ----------
+function loop(ts) {
+  if (finished) return;
+  if (!lastFrame) lastFrame = ts;
+  let dt = (ts - lastFrame) / 1000;
+  lastFrame = ts;
+  dt = Math.min(dt, 0.05);
+
+  // 用固定步长累积物理
+  elapsed += dt;
+  step(DT);
+
+  draw();
+  updateHUD();
+  requestAnimationFrame(loop);
+}
+
+// ---------- 结束 ----------
+async function endTraining(abortedByTimeout) {
+  finish(abortedByTimeout);
+}
+
+async function finish(timeoutAbort) {
+  if (finished) return;
+  finished = true;
+
+  // 计算落点偏差：与最后一个航点（降落点）的水平距离
+  const wps = mission.waypoints || [];
+  let landWp = null;
+  for (const wp of wps) if (wp.action === 'land') landWp = wp;
+  let accuracy = 0;
+  if (landWp) accuracy = Math.hypot(drone.x - landWp.x, drone.y - landWp.y);
+
+  const payload = {
+    duration_sec: Math.round(elapsed),
+    landing_accuracy_m: Math.round(accuracy * 10) / 10,
+    collisions: stats.collisions,
+    off_path_count: stats.offPath,
+    battery_used_pct: Math.round((100 - stats.battery) * 10) / 10,
+    waypoints_reached: Math.min(currentWp, wps.length),
+    waypoints_total: wps.length,
+    replay: {
+      final_x: Math.round(drone.x), final_y: Math.round(drone.y),
+      final_alt: Math.round(drone.alt * 10) / 10,
+      gps_lost: gpsLost, delivered: stats.delivered,
+      timeout: !!timeoutAbort,
+    },
+    aborted: !!timeoutAbort || !stats.landed,
+  };
+
+  try {
+    const result = await Api('POST', `/sessions/${sessionId}/submit`, payload);
+    document.getElementById('rm-score').textContent = result.score;
+    document.getElementById('rm-detail').textContent =
+      `用时 ${fmtTime(result.duration_sec)} · 落点偏差 ${result.landing_accuracy_m.toFixed(1)}m · 碰撞 ${result.collisions} 次`;
+    document.getElementById('result-modal').style.display = 'flex';
+  } catch (e) {
+    toast('提交失败：' + e.message);
+  }
+}
+
+function backHome() { location.href = './index.html'; }
+
+init();
+</script>
+</body>
+</html>
