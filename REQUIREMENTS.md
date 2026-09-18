@@ -145,9 +145,12 @@ Web 端浏览器内运行飞行模拟，不依赖外部物理遥控器；学员�
 
 - 密码 PBKDF2_HMAC_SHA256 加盐哈希
 - JWT HS256，SECRET_KEY 启动校验 ≥32 字符，首次启动自动生成 `.secret_key`
-- CORS 默认同源；生产通过环境变量收窄
+- CORS 默认同源（未配置白名单时不挂 CORS 中间件）；生产通过环境变量收窄
 - 安全响应头（X-Frame-Options / X-Content-Type-Options）
-- 登录接口速率限制（内存令牌桶，5 次/分钟）
+- 登录接口速率限制（内存令牌桶）：同一 IP+用户名 10 次/分钟，单 IP 总量 60 次/分钟
+- 所有拼入 innerHTML 的动态字段须 HTML 转义；Markdown 先转义再渲染
+- 未捕获异常只回服务端日志，客户端得到通用提示；业务错误统一 {code,msg,data} 信封
+- 有训练记录的科目不可删除（409），只能下架
 - 所有写操作走 Pydantic 校验 + require_role 依赖
 
 ## 8. 验收标准

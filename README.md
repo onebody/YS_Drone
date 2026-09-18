@@ -174,9 +174,13 @@ YS_Drone/
 
 - 密码 PBKDF2-HMAC-SHA256 20 万次迭代加盐
 - JWT 7 天有效期，SECRET_KEY 首次启动自动生成 `.secret_key`（0600 权限）
-- 登录接口内存限流 10 次/分钟
+- 登录限流双桶：同一 IP+用户名 10 次/分钟，单 IP 总量 60 次/分钟（共用出口 IP 的整班学员不会互相锁死）
+- CORS 默认仅同源，需跨域时通过 `CORS_ORIGINS` 显式配置白名单
+- 前端所有拼入 `innerHTML` 的动态字段统一走 `esc()` 转义，课程 Markdown 先转义再渲染
+- 服务端异常只记录日志、对客户端返回通用提示；业务错误统一 `{code, msg, data}` 信封
 - 安全响应头：X-Frame-Options / X-Content-Type-Options / Referrer-Policy
 - 角色依赖注入：学员/教练/admin 三级权限
+- 有训练记录的科目禁止删除（返回 409），避免级联破坏成绩档案
 - `.gitignore` 覆盖数据库、密钥、上传目录
 
 ## 后续可扩展方向

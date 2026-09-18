@@ -17,7 +17,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 @router.post("/login", response_model=ApiResp)
 def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)):
-    rate_limit_login(request)
+    rate_limit_login(request, payload.username)
     user = db.query(User).filter(User.username == payload.username).first()
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="用户名或密码错误")

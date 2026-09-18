@@ -1,5 +1,7 @@
 """FastAPI 入口。"""
-from fastapi import FastAPI
+import logging
+
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -10,20 +12,23 @@ from .routers import auth, users, courses, missions, sessions
 from .routers import settings as settings_router
 from . import security  # noqa: F401  触发密钥初始化
 
+logger = logging.getLogger("ys_drone")
+
 # 启动时建表（migrate.py 也会跑，这里兜底）
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title=settings.APP_NAME, version="1.0.0")
 
-# CORS
-cors_origins = settings.cors_origin_list or ["*"]
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=cors_origins,
-    allow_credentials=False,
-    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
-)
+# CORS：未显式配置白名单时不挂载，即仅同源
+cors_origins = settings.cors_origin_list
+if cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
 
 
 # 安全响应头
@@ -37,9 +42,19 @@ async def security_headers(request, call_next):
 
 
 # 统一异常
+@app.exception_handler(HTTPException)
+async def http_error(request, exc: HTTPException):
+    return JSONResponse(status_code=exc.status_code,
+                        content={"code": exc.status_code, "msg": str(exc.detail),
+                                 "data": None},
+                        headers=exc.headers)
+
+
 @app.exception_handler(Exception)
-async def all_error(_request, exc):
-    return JSONResponse(status_code=500, content={"code": 500, "msg": str(exc), "data": None})
+async def all_error(request, exc):
+    logger.exception("未处理异常 %s %s", request.method, request.url.path)
+    return JSONResponse(status_code=500,
+                        content={"code": 500, "msg": "服务器内部错误", "data": None})
 
 
 # 路由

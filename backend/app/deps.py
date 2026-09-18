@@ -37,16 +37,36 @@ def require_role(*roles: str) -> Callable:
     return _check
 
 
-# ---------- 简单内存限流（登录接口） ----------
-_login_hits: dict[str, deque] = defaultdict(deque)
+# ---------- 登录限流（内存令牌桶） ----------
+_WINDOW_SEC = 60
+_PER_ACCOUNT = 10   # 同一 IP + 同一用户名
+_PER_IP = 60        # 同一 IP 总量，防用户名轰炸绕过
+
+_hits: dict[str, deque] = defaultdict(deque)
 
 
-def rate_limit_login(request: Request) -> None:
+def _allow(key: str, limit: int, now: float) -> bool:
+    q = _hits[key]
+    while q and now - q[0] > _WINDOW_SEC:
+        q.popleft()
+    if len(q) >= limit:
+        return False
+    q.append(now)
+    return True
+
+
+def _prune(now: float) -> None:
+    stale = [k for k, q in _hits.items() if not q or now - q[-1] > _WINDOW_SEC]
+    for k in stale:
+        del _hits[k]
+
+
+def rate_limit_login(request: Request, username: str) -> None:
     ip = request.client.host if request.client else "unknown"
     now = time()
-    q = _login_hits[ip]
-    while q and now - q[0] > 60:
-        q.popleft()
-    if len(q) >= 10:
+    if len(_hits) > 5000:
+        _prune(now)
+    account_ok = _allow(f"a|{ip}|{username}", _PER_ACCOUNT, now)
+    ip_ok = _allow(f"i|{ip}", _PER_IP, now)
+    if not (account_ok and ip_ok):
         raise HTTPException(status_code=429, detail="尝试过于频繁，请 1 分钟后再试")
-    q.append(now)

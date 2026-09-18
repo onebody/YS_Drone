@@ -67,4 +67,10 @@
     const m = Math.floor(sec / 60), s = sec % 60;
     return `${m}:${s.toString().padStart(2, '0')}`;
   };
+
+  // 所有拼进 innerHTML 的动态字段都必须先过 esc()
+  const ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  window.esc = function (v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, c => ESC_MAP[c]);
+  };
 })();

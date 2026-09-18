@@ -20,11 +20,13 @@ from app.security import hash_password
 
 TEST_STUDENT = "student01"
 TEST_PASSWORD = "student12345"
+TEST_ADMIN = "admin01"
+TEST_ADMIN_PASSWORD = "admin123456"
 TEST_MISSION_NAME = "悬停-测试科目"
 
 
 def _seed() -> int:
-    """幂等种子：测试学员 + CAAC 悬停科目，返回科目 id。"""
+    """幂等种子：测试学员 + 管理员 + CAAC 悬停科目，返回科目 id。"""
     db = SessionLocal()
     try:
         if not db.query(User).filter(User.username == TEST_STUDENT).first():
@@ -33,6 +35,13 @@ def _seed() -> int:
                 password_hash=hash_password(TEST_PASSWORD),
                 role="student",
                 nickname="测试学员",
+            ))
+        if not db.query(User).filter(User.username == TEST_ADMIN).first():
+            db.add(User(
+                username=TEST_ADMIN,
+                password_hash=hash_password(TEST_ADMIN_PASSWORD),
+                role="admin",
+                nickname="测试管理员",
             ))
         mission = db.query(TrainingMission).filter(
             TrainingMission.name == TEST_MISSION_NAME).first()
@@ -67,6 +76,14 @@ def client():
 def student_headers(client):
     r = client.post("/api/auth/login",
                     json={"username": TEST_STUDENT, "password": TEST_PASSWORD})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['data']['token']}"}
+
+
+@pytest.fixture(scope="session")
+def admin_headers(client):
+    r = client.post("/api/auth/login",
+                    json={"username": TEST_ADMIN, "password": TEST_ADMIN_PASSWORD})
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['data']['token']}"}
 

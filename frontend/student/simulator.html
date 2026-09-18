@@ -139,6 +139,7 @@ let stats = { collisions: 0, offPath: 0, battery: 100, delivered: false, landed:
 let gpsLost = false;
 let finished = false;
 let lastFrame = 0;
+let physAcc = 0;       // 物理固定步长累加器
 let offPathFlag = false; // 防止每帧都累计越线
 
 // 遥控器配置
@@ -490,13 +491,13 @@ function updateHUD() {
 function loop(ts) {
   if (finished) return;
   if (!lastFrame) lastFrame = ts;
-  let dt = (ts - lastFrame) / 1000;
+  const dt = Math.min((ts - lastFrame) / 1000, 0.05);
   lastFrame = ts;
-  dt = Math.min(dt, 0.05);
 
-  // 用固定步长累积物理
   elapsed += dt;
-  step(DT);
+  // 固定步长推进物理：按真实经过时间累加，再按 DT 逐帧追赶
+  physAcc += dt;
+  while (physAcc >= DT) { step(DT); physAcc -= DT; }
 
   draw();
   updateHUD();

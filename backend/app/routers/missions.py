@@ -1,10 +1,11 @@
 """训练科目路由。"""
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..deps import get_current_user, require_role
-from ..models import TrainingMission, User
+from ..models import TrainingMission, TrainingSession, User
 from ..schemas import ApiResp, MissionIn
 
 router = APIRouter(tags=["missions"])
@@ -68,7 +69,7 @@ def update_mission(mid: int, payload: MissionIn, db: Session = Depends(get_db),
     m = db.get(TrainingMission, mid)
     if not m:
         raise HTTPException(status_code=404, detail="科目不存在")
-    for k, v in payload.model_dump().items():
+    for k, v in payload.model_dump(exclude_unset=True).items():
         setattr(m, k, v)
     db.commit()
     return ApiResp()
@@ -80,6 +81,11 @@ def delete_mission(mid: int, db: Session = Depends(get_db),
     m = db.get(TrainingMission, mid)
     if not m:
         raise HTTPException(status_code=404, detail="科目不存在")
+    used = (db.query(func.count(TrainingSession.id))
+            .filter(TrainingSession.mission_id == mid).scalar())
+    if used:
+        raise HTTPException(status_code=409,
+                            detail=f"该科目已有 {used} 条训练记录，请改为下架而非删除")
     db.delete(m)
     db.commit()
     return ApiResp()

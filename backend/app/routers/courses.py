@@ -57,7 +57,7 @@ def update_course(cid: int, payload: CourseIn, db: Session = Depends(get_db),
     c = db.get(Course, cid)
     if not c:
         raise HTTPException(status_code=404, detail="课程不存在")
-    for k, v in payload.model_dump().items():
+    for k, v in payload.model_dump(exclude_unset=True).items():
         setattr(c, k, v)
     db.commit()
     return ApiResp()

@@ -110,7 +110,7 @@
 
     <div id="tab-scores" style="display:none">
       <div class="card">
-        <table><thead><tr><th>ID</th><th>学员</th><th>科目</th><th>分数</th><th>用时</th><th>偏差</th><th>碰撞</th><th>时间</th><th>教练批注</th></tr></thead>
+        <table><thead><tr><th>ID</th><th>学员</th><th>科目</th><th>机型</th><th>分数</th><th>用时</th><th>偏差</th><th>碰撞</th><th>时间</th><th>教练批注</th></tr></thead>
         <tbody id="scores-tbody"></tbody></table>
       </div>
     </div>
@@ -167,9 +167,9 @@ async function loadDash() {
 async function loadUsers() {
   const users = await Api('GET', '/admin/users');
   document.getElementById('users-tbody').innerHTML = users.map(u => `
-    <tr><td>${u.id}</td><td>${u.username}</td>
-    <td><span class="tag ${u.role==='admin'?'red':u.role==='coach'?'orange':''}">${u.role}</span></td>
-    <td>${u.nickname}</td><td>${u.phone}</td>
+    <tr><td>${u.id}</td><td>${esc(u.username)}</td>
+    <td><span class="tag ${u.role==='admin'?'red':u.role==='coach'?'orange':''}">${esc(u.role)}</span></td>
+    <td>${esc(u.nickname)}</td><td>${esc(u.phone)}</td>
     <td>${u.is_active ? '✅' : '⛔'}</td>
     <td>
       <button class="btn small secondary" onclick="resetPwd(${u.id})">重置密码</button>
@@ -201,7 +201,7 @@ async function toggleActive(id, active) {
 async function loadCourses() {
   const list = await Api('GET', '/courses');
   document.getElementById('courses-tbody').innerHTML = list.map(c => `
-    <tr><td>${c.id}</td><td>${c.title}</td><td>${c.category}</td>
+    <tr><td>${c.id}</td><td>${esc(c.title)}</td><td>${esc(c.category)}</td>
     <td>${c.sort_order}</td><td>${c.is_published?'✅':'📕'}</td>
     <td><button class="btn small danger" onclick="delCourse(${c.id})">删除</button></td></tr>`).join('');
 }
@@ -218,13 +218,14 @@ async function createCourse() {
 }
 async function delCourse(id) {
   if (!confirm('确认删除？')) return;
-  await Api('DELETE', '/admin/courses/' + id); loadCourses();
+  try { await Api('DELETE', '/admin/courses/' + id); toast('已删除'); loadCourses(); }
+  catch (e) { toast(e.message); }
 }
 
 async function loadMissions() {
   const list = await Api('GET', '/missions');
   document.getElementById('missions-tbody').innerHTML = list.map(m => `
-    <tr><td>${m.id}</td><td>${m.name}</td><td>${m.mission_type}</td>
+    <tr><td>${m.id}</td><td>${esc(m.name)}</td><td>${esc(m.mission_type)}</td>
     <td>${m.difficulty}</td><td>${m.waypoints_count}</td><td>${m.time_limit_sec}s</td>
     <td><button class="btn small danger" onclick="delMission(${m.id})">删除</button></td></tr>`).join('');
 }
@@ -246,26 +247,34 @@ async function createMission() {
 }
 async function delMission(id) {
   if (!confirm('确认删除？')) return;
-  await Api('DELETE', '/admin/missions/' + id); loadMissions();
+  try { await Api('DELETE', '/admin/missions/' + id); toast('已删除'); loadMissions(); }
+  catch (e) { toast(e.message); }
 }
 
+let scoreRows = [];
 async function loadScores() {
   const list = await Api('GET', '/sessions');
+  scoreRows = list;
+  const modelName = { quad: '四轴', hexa: '六轴', octo: '八轴' };
   document.getElementById('scores-tbody').innerHTML = list.map(s => `
-    <tr><td>${s.id}</td><td>${s.nickname||s.username}</td><td>${s.mission_name}</td>
+    <tr><td>${s.id}</td><td>${esc(s.nickname || s.username)}</td><td>${esc(s.mission_name)}</td>
+    <td>${esc(modelName[s.drone_model] || s.drone_model || '')}</td>
     <td><b>${s.score}</b></td><td>${fmtTime(s.duration_sec)}</td>
     <td>${s.landing_accuracy_m.toFixed(1)}m</td><td>${s.collisions}</td>
-    <td>${(s.finished_at||'').slice(0,16).replace('T',' ')}</td>
+    <td>${esc((s.finished_at || '').slice(0, 16).replace('T', ' '))}</td>
     <td style="max-width:200px">
-      <div style="font-size:12px;color:var(--muted)">${s.feedback || '—'}</div>
-      <button class="btn small secondary" onclick="fb(${s.id}, '${(s.feedback||'').replace(/'/g,"\\'")}')">批注</button>
+      <div style="font-size:12px;color:var(--muted)">${esc(s.feedback) || '—'}</div>
+      <button class="btn small secondary" onclick="fb(${s.id})">批注</button>
     </td></tr>`).join('');
 }
-async function fb(id, old) {
-  const f = prompt('教练批注：', old);
+async function fb(id) {
+  const row = scoreRows.find(s => s.id === id);
+  const f = prompt('教练批注：', row ? (row.feedback || '') : '');
   if (f === null) return;
-  await Api('POST', `/sessions/${id}/feedback`, { feedback: f });
-  toast('已保存'); loadScores();
+  try {
+    await Api('POST', `/sessions/${id}/feedback`, { feedback: f });
+    toast('已保存'); loadScores();
+  } catch (e) { toast(e.message); }
 }
 
 if (!Auth.needLogin()) {

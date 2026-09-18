@@ -76,7 +76,7 @@
     <div id="tab-my" style="display:none">
       <div class="card">
         <table>
-          <thead><tr><th>科目</th><th>类型</th><th>分数</th><th>用时</th><th>落点偏差</th><th>碰撞</th><th>时间</th></tr></thead>
+          <thead><tr><th>科目</th><th>类型</th><th>机型</th><th>分数</th><th>用时</th><th>落点偏差</th><th>碰撞</th><th>时间</th></tr></thead>
           <tbody id="my-tbody"></tbody>
         </table>
       </div>
@@ -197,19 +197,19 @@ async function loadStats() {
 async function loadCourses() {
   const list = await Api('GET', '/courses');
   document.getElementById('course-list').innerHTML = list.map(c => `
-    <div class="card" style="border-top:4px solid ${c.cover_color};cursor:pointer"
+    <div class="card" style="border-top:4px solid ${esc(c.cover_color)};cursor:pointer"
          onclick="openCourse(${c.id})">
-      <h3>${c.title}</h3>
-      <p style="color:var(--muted);font-size:13px;margin-top:6px">${c.summary || ''}</p>
-      <span class="tag">${c.category}</span>
+      <h3>${esc(c.title)}</h3>
+      <p style="color:var(--muted);font-size:13px;margin-top:6px">${esc(c.summary)}</p>
+      <span class="tag">${esc(c.category)}</span>
     </div>`).join('');
 }
 
 async function openCourse(id) {
   const c = await Api('GET', '/courses/' + id);
   document.getElementById('cm-title').textContent = c.title;
-  // 极简 Markdown 渲染：标题/加粗/列表/换行
-  let html = c.body
+  // 先转义再做极简 Markdown 渲染（标题/加粗/列表/换行）
+  let html = esc(c.body)
     .replace(/^### (.*)$/gm, '<h4 style="margin:12px 0 6px">$1</h4>')
     .replace(/^## (.*)$/gm, '<h4 style="margin:14px 0 6px;color:var(--primary)">$1</h4>')
     .replace(/^# (.*)$/gm, '<h4 style="margin:14px 0 6px;color:var(--primary)">$1</h4>')
@@ -231,15 +231,15 @@ async function loadMissions() {
   };
   document.getElementById('mission-list').innerHTML = list.map(m => `
     <div class="card">
-      <h3>${m.name}</h3>
-      <p style="color:var(--muted);font-size:13px;margin:6px 0">${m.description}</p>
+      <h3>${esc(m.name)}</h3>
+      <p style="color:var(--muted);font-size:13px;margin:6px 0">${esc(m.description)}</p>
       <div style="margin:8px 0">
-        <span class="tag">${typeMap[m.mission_type] || m.mission_type}</span>
+        <span class="tag">${esc(typeMap[m.mission_type] || m.mission_type)}</span>
         <span class="tag orange">难度 ${m.difficulty}</span>
         <span class="tag green">航点 ${m.waypoints_count}</span>
       </div>
       <p style="font-size:12px;color:var(--muted)">限时 ${m.time_limit_sec}s · 载重 ${m.cargo_capacity_kg}kg</p>
-      <button class="btn" style="margin-top:10px;width:100%" onclick="startMission(${m.id}, '${m.mission_type}')">开始训练</button>
+      <button class="btn" style="margin-top:10px;width:100%" onclick="startMission(${m.id}, '${esc(m.mission_type)}')">开始训练</button>
     </div>`).join('');
 }
 
@@ -254,16 +254,18 @@ function startMission(id, type) {
 
 async function loadMySessions() {
   const list = await Api('GET', '/sessions/mine');
+  const modelName = { quad: '四轴', hexa: '六轴', octo: '八轴' };
   document.getElementById('my-tbody').innerHTML = list.map(s => `
     <tr>
-      <td>${s.mission_name}</td>
-      <td>${s.mission_type}</td>
+      <td>${esc(s.mission_name)}</td>
+      <td>${esc(s.mission_type)}</td>
+      <td>${esc(modelName[s.drone_model] || s.drone_model || '')}</td>
       <td><b style="color:${s.score>=80?'var(--success)':s.score>=60?'var(--warning)':'var(--danger)'}">${s.score}</b></td>
       <td>${fmtTime(s.duration_sec)}</td>
       <td>${s.landing_accuracy_m.toFixed(2)}m</td>
       <td>${s.collisions}</td>
-      <td>${(s.finished_at||'').replace('T',' ').slice(0,16)}</td>
-    </tr>`).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--muted)">暂无记录</td></tr>';
+      <td>${esc((s.finished_at||'').replace('T',' ').slice(0,16))}</td>
+    </tr>`).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--muted)">暂无记录</td></tr>';
 }
 
 function closeModal(id) { document.getElementById(id).style.display = 'none'; }
@@ -332,7 +334,7 @@ function requestPad() {
 function onPadConnected(p) {
   const statusEl = document.getElementById('pad-status');
   statusEl.innerHTML =
-    `✅ 已连接：<b>${p.id}</b><br>轴数: ${p.axes.length} · 按键数: ${p.buttons.length} · 映射: DUAL_STICK`;
+    `✅ 已连接：<b>${esc(p.id)}</b><br>轴数: ${p.axes.length} · 按键数: ${p.buttons.length} · 映射: DUAL_STICK`;
   statusEl.style.background = '#dcfce7';
   remoteConfig.device_name = p.id;
   toast('✅ 遥控器已连接：' + p.id);
@@ -358,7 +360,7 @@ function startPadWatch() {
     if (!statusEl) { clearInterval(padWatchTimer); padWatchTimer = null; return; }
     if (p) {
       statusEl.style.background = '#dcfce7';
-      statusEl.innerHTML = `✅ 已连接：<b>${p.id}</b>（${p.buttons.length}键 / ${p.axes.length}轴）`;
+      statusEl.innerHTML = `✅ 已连接：<b>${esc(p.id)}</b>（${p.buttons.length}键 / ${p.axes.length}轴）`;
       remoteConfig.device_name = p.id;
     } else if (remoteConfig.device_name) {
       statusEl.style.background = '#fef3c7';

@@ -7,7 +7,6 @@ services:
       - "9100:8000"
     volumes:
       - ys_data:/app/backend/data
-      - ys_secret:/app/backend
     environment:
       - DB_PATH=/app/backend/data/trainer.db
       - UPLOAD_DIR=/app/backend/data/uploads
@@ -23,4 +22,3 @@ services:
 
 volumes:
   ys_data:
-  ys_secret:
