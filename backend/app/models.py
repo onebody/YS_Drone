@@ -71,7 +71,7 @@ class TrainingSession(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     mission_id = Column(Integer, ForeignKey("training_missions.id"), nullable=False, index=True)
     status = Column(String(16), default="in_progress")  # in_progress/completed/aborted
-    drone_model = Column(String(16), default="quad")   # quad(4轴) / hexa(6轴)
+    drone_model = Column(String(16), default="quad")   # quad(4轴) / hexa(6轴) / octo(8轴)
 
     score = Column(Integer, default=0)
     duration_sec = Column(Integer, default=0)

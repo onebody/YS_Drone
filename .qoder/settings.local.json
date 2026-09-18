@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cd /Users/fcj/workspace/AI_SW/YS_Drone && git diff backend/app/models.py backend/app/schemas.py && echo \"=== DEV REQS ===\" && cat backend/requirements-dev.txt)",
+      "Bash(cd /Users/fcj/workspace/AI_SW/YS_Drone && wc -l backend/tests/*.py && echo \"=== conftest ===\" && cat backend/tests/conftest.py)"
+    ]
+  }
+}

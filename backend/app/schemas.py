@@ -83,7 +83,7 @@ class MissionIn(BaseModel):
 # ---------- Session ----------
 class SessionStartIn(BaseModel):
     mission_id: int
-    drone_model: str = Field(default="quad", pattern=r"^(quad|hexa)$")
+    drone_model: str = Field(default="quad", pattern=r"^(quad|hexa|octo)$")
 
 
 class SessionSubmitIn(BaseModel):

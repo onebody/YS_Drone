@@ -39,11 +39,11 @@
   }
   .start-card {
     background: #1e293b; padding: 30px; border-radius: 12px;
-    width: 440px; max-width: 90vw;
+    width: 480px; max-width: 90vw;
   }
   .start-card h2 { margin-bottom: 6px; }
   .start-card .desc { color: #94a3b8; font-size: 13px; margin-bottom: 16px; }
-  .model-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
+  .model-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
   .model-pick button {
     padding: 14px; border: 2px solid #334155; background: #0f172a;
     color: #e2e8f0; border-radius: 8px; cursor: pointer; font-size: 14px;
@@ -98,13 +98,17 @@
     <h2 id="so-title">选择训练机型</h2>
     <div class="desc" id="so-desc"></div>
     <div class="model-pick">
-      <button id="pick-quad" onclick="pickModel('quad')">
+      <button id="pick-quad" data-model="quad" onclick="pickModel('quad')">
         四旋翼物流机
         <div class="sub">4 轴 · 灵活 · 载重 2kg</div>
       </button>
-      <button id="pick-hexa" onclick="pickModel('hexa')">
+      <button id="pick-hexa" data-model="hexa" onclick="pickModel('hexa')">
         六旋翼物流机
         <div class="sub">6 轴 · 稳定 · 载重 5kg</div>
+      </button>
+      <button id="pick-octo" data-model="octo" onclick="pickModel('octo')">
+        八旋翼重载机
+        <div class="sub">8 轴 · 重载 · 载重 10kg</div>
       </button>
     </div>
     <button class="btn" style="width:100%" onclick="beginTraining()">开始训练</button>
@@ -136,6 +140,32 @@ let keys = {};
 
 // 科目状态
 let missionState = {};  // hover: holdAccum; spin: spun; figure8_hold: idx+holdAccum; figure8: pathDevSum
+
+// ---------- 机型配置（外观 + 操控特性 + 能耗） ----------
+const MODEL_SPECS = {
+  quad: {
+    label: '四旋翼物流机', hud: '四旋翼',
+    sub: '4 轴 · 灵活 · 载重 2kg',
+    armCount: 4, armLen: 0.40, scale: 1.0, cargoKg: 2,
+    accel: 6,   maxHspd: 5,   maxVspd: 3,   dragH: 1.2,  dragV: 1.5,
+    batteryRate: 60,  // 按科目满时限飞完的耗电 %
+  },
+  hexa: {
+    label: '六旋翼物流机', hud: '六旋翼',
+    sub: '6 轴 · 稳定 · 载重 5kg',
+    armCount: 6, armLen: 0.45, scale: 1.15, cargoKg: 5,
+    accel: 5,   maxHspd: 4.2, maxVspd: 2.6, dragH: 1.35, dragV: 1.5,
+    batteryRate: 72,
+  },
+  octo: {
+    label: '八旋翼重载机', hud: '八旋翼',
+    sub: '8 轴 · 重载 · 载重 10kg',
+    armCount: 8, armLen: 0.50, scale: 1.30, cargoKg: 10,
+    accel: 4.2, maxHspd: 3.6, maxVspd: 2.2, dragH: 1.5,  dragV: 1.4,
+    batteryRate: 85,
+  },
+};
+function spec() { return MODEL_SPECS[droneModel] || MODEL_SPECS.quad; }
 
 // ---------- Three.js ----------
 let renderer, scene, camera, droneGroup, rotors = [];
@@ -220,13 +250,14 @@ function buildStadium() {
 
 // ---------- 无人机模型 ----------
 function buildDrone(modelType) {
+  const s = MODEL_SPECS[modelType] || MODEL_SPECS.quad;
   if (droneGroup) scene.remove(droneGroup);
   rotors = [];
   droneGroup = new THREE.Group();
 
-  // 机身
+  // 机身（按机型缩放）
   const body = new THREE.Mesh(
-    new THREE.BoxGeometry(0.3, 0.12, 0.3),
+    new THREE.BoxGeometry(0.3 * s.scale, 0.12 * s.scale, 0.3 * s.scale),
     new THREE.MeshLambertMaterial({ color: 0x1e293b })
   );
   body.castShadow = true;
@@ -234,15 +265,15 @@ function buildDrone(modelType) {
 
   // 电机中心座
   const hub = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.08, 0.1, 0.08, 12),
+    new THREE.CylinderGeometry(0.08 * s.scale, 0.1 * s.scale, 0.08, 12),
     new THREE.MeshLambertMaterial({ color: 0x475569 })
   );
   hub.position.y = 0.08;
   droneGroup.add(hub);
 
   // 机臂 + 桨
-  const armLen = modelType === 'hexa' ? 0.45 : 0.4;
-  const armCount = modelType === 'hexa' ? 6 : 4;
+  const armLen = s.armLen;
+  const armCount = s.armCount;
   const armGeo = new THREE.BoxGeometry(armLen*2, 0.04, 0.05);
   const armMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
   const arm = new THREE.Mesh(armGeo, armMat);
@@ -251,7 +282,7 @@ function buildDrone(modelType) {
 
   const motorGeo = new THREE.CylinderGeometry(0.05, 0.05, 0.06, 8);
   const motorMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
-  const propGeo = new THREE.BoxGeometry(0.28, 0.01, 0.04);
+  const propGeo = new THREE.BoxGeometry(0.28 * s.scale, 0.01, 0.04);
   const propMat = new THREE.MeshLambertMaterial({ color: 0xef4444, transparent: true, opacity: 0.7 });
 
   for (let i = 0; i < armCount; i++) {
@@ -270,10 +301,10 @@ function buildDrone(modelType) {
 
   // 货舱（物流机）
   const cargo = new THREE.Mesh(
-    new THREE.BoxGeometry(0.25, 0.18, 0.25),
+    new THREE.BoxGeometry(0.25 * s.scale, 0.18 * s.scale, 0.25 * s.scale),
     new THREE.MeshLambertMaterial({ color: 0xf59e0b })
   );
-  cargo.position.y = -0.15;
+  cargo.position.y = -0.15 * s.scale;
   cargo.castShadow = true;
   droneGroup.add(cargo);
 
@@ -490,7 +521,8 @@ function stepPhysics(dt) {
   // 身体坐标 → 世界坐标（Three.js: x 右, y 上, z 后）
   // 无人机机头初始朝 -z，rotation.y=yaw 绕 y 轴旋转
   // pitch>0 → 向机头方向飞；roll>0 → 向机身右方飞
-  const accel = 6;
+  const sp = spec();
+  const accel = sp.accel;
   const ax = (pitch * Math.sin(yaw) + roll * Math.cos(yaw)) * accel;
   const az = (-pitch * Math.cos(yaw) + roll * Math.sin(yaw)) * accel;
 
@@ -498,14 +530,14 @@ function stepPhysics(dt) {
   vel.z += az * dt;
   vel.y += thr * accel * dt;
 
-  // 阻尼
-  const drag = Math.exp(-1.2 * dt);
-  vel.x *= drag; vel.z *= drag; vel.y *= Math.exp(-1.5 * dt);
+  // 阻尼（重型机阻尼更大，响应更"钝"）
+  const dragH = Math.exp(-sp.dragH * dt);
+  vel.x *= dragH; vel.z *= dragH; vel.y *= Math.exp(-sp.dragV * dt);
 
   // 限速
   const hspd = Math.hypot(vel.x, vel.z);
-  if (hspd > 5) { vel.x *= 5/hspd; vel.z *= 5/hspd; }
-  if (vel.y > 3) vel.y = 3; if (vel.y < -3) vel.y = -3;
+  if (hspd > sp.maxHspd) { vel.x *= sp.maxHspd/hspd; vel.z *= sp.maxHspd/hspd; }
+  if (vel.y > sp.maxVspd) vel.y = sp.maxVspd; if (vel.y < -sp.maxVspd) vel.y = -sp.maxVspd;
 
   pos.x += vel.x * dt;
   pos.y += vel.y * dt;
@@ -658,10 +690,10 @@ async function finish(timeoutAbort) {
     landing_accuracy_m: Math.round(avgDev * 10) / 10,
     collisions: stats.collisions,
     off_path_count: stats.offPath,
-    battery_used_pct: Math.round((elapsed / mission.time_limit_sec) * 60),
+    battery_used_pct: Math.round((elapsed / mission.time_limit_sec) * spec().batteryRate),
     waypoints_reached: 0,
     waypoints_total: 0,
-    replay: { model: droneModel, avg_dev: avgDev, max_dev: stats.maxDev, timeout: !!timeoutAbort },
+    replay: { model: droneModel, cargo_kg: spec().cargoKg, avg_dev: avgDev, max_dev: stats.maxDev, timeout: !!timeoutAbort },
     aborted: !!timeoutAbort,
   };
   try {
@@ -692,10 +724,12 @@ async function init() {
 }
 
 function pickModel(m) {
+  if (!MODEL_SPECS[m]) return;
   droneModel = m;
-  document.getElementById('pick-quad').classList.toggle('selected', m === 'quad');
-  document.getElementById('pick-hexa').classList.toggle('selected', m === 'hexa');
-  document.getElementById('hud-model').textContent = m === 'quad' ? '四旋翼' : '六旋翼';
+  document.querySelectorAll('.model-pick button').forEach(b => {
+    b.classList.toggle('selected', b.dataset.model === m);
+  });
+  document.getElementById('hud-model').textContent = spec().hud;
   if (droneGroup) buildDrone(m);
 }
 
