@@ -24,13 +24,34 @@ uvicorn app.main:app --host 0.0.0.0 --port 9211 --reload
 
 打开 <http://127.0.0.1:9211/>
 
-### 运行测试
+### 运行测试与 Lint
 
 ```bash
 cd backend
 pip install -r requirements-dev.txt
+ruff check app/ tests/ migrate.py seed.py
 python -m pytest tests/ -v
 ```
+
+### 数据库迁移（Alembic）
+
+`python migrate.py` 是统一迁移入口，自动识别三种库形态：空库建表、纳管前老库补列后盖章、已纳管库增量升级。模型变更后：
+
+```bash
+# 1. 准备一个停在 head 的临时库作为 autogenerate 对比基准
+DB_PATH=/tmp/gen.db alembic upgrade head
+# 2. 修改 app/models.py 后，生成增量迁移（只包含本次差异）
+DB_PATH=/tmp/gen.db alembic revision --autogenerate -m "变更说明"
+# 3. 人工核对 alembic/versions/ 下新脚本，再升级本地库
+python migrate.py
+alembic downgrade -1     # 需要回滚时
+```
+
+> 迁移链一经合入不可删除或改写已有 revision；修复问题请新增补丁迁移。
+
+### 持续集成
+
+GitHub Actions（`.github/workflows/ci.yml`）在 push/PR 时执行：ruff、空库迁移链验证（upgrade → downgrade → upgrade）、pytest、前端 JS 语法检查。
 
 ## Docker 部署
 
@@ -159,7 +180,9 @@ YS_Drone/
 │   │   ├── deps.py          # 角色依赖/限流
 │   │   ├── main.py          # FastAPI 入口
 │   │   ├── routers/         # auth/users/courses/missions/sessions
-│   │   └── services/       # scoring / session_service
+│   │   └── services/       # scoring / session_service / heartbeat / anti_cheat
+│   ├── alembic/             # 迁移环境与 versions/ 迁移链
+│   ├── alembic.ini
 │   ├── migrate.py / seed.py
 │   └── requirements.txt
 ├── frontend/
@@ -181,6 +204,11 @@ YS_Drone/
 - 安全响应头：X-Frame-Options / X-Content-Type-Options / Referrer-Policy
 - 角色依赖注入：学员/教练/admin 三级权限
 - 有训练记录的科目禁止删除（返回 409），避免级联破坏成绩档案
+- **成绩防作弊三层证据链**：
+  - 训练中每 5s 心跳上报位置/电量/累计碰撞（`POST /sessions/{id}/heartbeat`，3s 限速）
+  - 提交时服务端按墙钟核对用时、校验碰撞/越线只可多报、用末帧坐标与科目目标点复算落点偏差、按机型系数校验电量下限、核对 replay 机型
+  - 硬违规拒绝并提示重新训练；灰色偏差（1.5 倍容差内）接受但写入会话 `flags`（如 `acc_soft`/`battery_soft`），管理端可复核
+  - CAAC 科目校验逻辑最短用时（如悬停 60s 不可能 30s 完成）；30s 无心跳的会话懒清理为 aborted；页面关闭走 sendBeacon 自动中止
 - `.gitignore` 覆盖数据库、密钥、上传目录
 
 ## 后续可扩展方向
