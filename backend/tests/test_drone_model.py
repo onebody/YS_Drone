@@ -7,10 +7,12 @@ import pytest
 from pydantic import ValidationError
 
 from app.schemas import SessionStartIn
-from tests.conftest import start_session
+from tests.conftest import make_tracks, start_session, warmup
 
 # 前端 MODEL_SPECS 满时限耗电：octo 85% / hexa 72%
 # 30s / 60s 满时限 → octo 42.5（前端取整 42） / hexa 36
+_TRACKS = make_tracks(30, (0.8, 1.5, 0.0))
+
 HEXA_SUBMIT = {
     "duration_sec": 30,
     "landing_accuracy_m": 0.8,
@@ -20,7 +22,8 @@ HEXA_SUBMIT = {
     "waypoints_reached": 0,
     "waypoints_total": 0,
     "replay": {"model": "hexa", "cargo_kg": 5,
-               "avg_dev": 0.42, "max_dev": 0.9, "timeout": False},
+               "avg_dev": 0.42, "max_dev": 0.9, "timeout": False,
+               "tracks": _TRACKS},
     "aborted": False,
 }
 
@@ -33,7 +36,8 @@ OCTO_SUBMIT = {
     "waypoints_reached": 0,
     "waypoints_total": 0,
     "replay": {"model": "octo", "cargo_kg": 10,
-               "avg_dev": 0.42, "max_dev": 0.9, "timeout": False},
+               "avg_dev": 0.42, "max_dev": 0.9, "timeout": False,
+               "tracks": _TRACKS},
     "aborted": False,
 }
 
@@ -103,6 +107,8 @@ def test_session_detail_keeps_model(client, student_headers, mission_id, model,
 def test_submit_session_scores_and_keeps_model(
         client, student_headers, mission_id, model, payload, cargo_kg, battery):
     data = start_session(client, student_headers, mission_id, model)
+    warmup(client, student_headers, data["id"], 30,
+           used_pct=battery, dev=payload["landing_accuracy_m"])
     r = client.post(f"/api/sessions/{data['id']}/submit",
                     json=payload, headers=student_headers)
     assert r.status_code == 200, r.text
@@ -119,6 +125,8 @@ def test_submit_replay_cargo_roundtrip(client, student_headers, mission_id, mode
                                        payload, cargo_kg, battery):
     """replay 中机型与货重应原样透传存档（hexa 5kg / octo 10kg）。"""
     data = start_session(client, student_headers, mission_id, model)
+    warmup(client, student_headers, data["id"], 30,
+           used_pct=battery, dev=payload["landing_accuracy_m"])
     r = client.post(f"/api/sessions/{data['id']}/submit",
                     json=payload, headers=student_headers)
     row = r.json()["data"]
@@ -131,6 +139,8 @@ def test_submit_replay_cargo_roundtrip(client, student_headers, mission_id, mode
 def test_session_cannot_resubmit(client, student_headers, mission_id, model,
                                  payload, cargo_kg, battery):
     data = start_session(client, student_headers, mission_id, model)
+    warmup(client, student_headers, data["id"], 30,
+           used_pct=battery, dev=payload["landing_accuracy_m"])
     url = f"/api/sessions/{data['id']}/submit"
     assert client.post(url, json=payload, headers=student_headers).status_code == 200
     assert client.post(url, json=payload, headers=student_headers).status_code == 400

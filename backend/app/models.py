@@ -1,5 +1,5 @@
 """SQLAlchemy 模型。"""
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import (
     Column, Integer, String, Float, DateTime, ForeignKey, Boolean, Text, JSON,
@@ -9,8 +9,17 @@ from sqlalchemy.orm import relationship
 from .database import Base
 
 
+def utcnow() -> datetime:
+    """UTC 当前时间。
+
+    返回 naive UTC：SQLite 既存数据与 DateTime 列均为 naive，统一口径可避免
+    aware/naive datetime 直接相减抛 TypeError。
+    """
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
 def _now() -> datetime:
-    return datetime.utcnow()
+    return utcnow()
 
 
 class User(Base):
@@ -84,6 +93,12 @@ class TrainingSession(Base):
 
     feedback = Column(Text, default="")
     replay = Column(JSON, default=dict)
+
+    # 防作弊证据链：心跳活跃时间、心跳次数、服务端墙钟用时、软异常标记
+    last_heartbeat_at = Column(DateTime, nullable=True)
+    heartbeat_count = Column(Integer, default=0)
+    server_duration_sec = Column(Integer, nullable=True)
+    flags = Column(JSON, nullable=True)
 
     started_at = Column(DateTime, default=_now)
     finished_at = Column(DateTime, nullable=True)

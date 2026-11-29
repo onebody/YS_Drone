@@ -64,3 +64,20 @@ def test_readme_documents_octo():
     readme = README.read_text(encoding="utf-8")
     assert "八旋翼重载机" in readme, "README 机型表未包含八旋翼"
     assert re.search(r"\|\s*八旋翼重载机\s*\|", readme), "README 机型表格式异常"
+
+
+def test_backend_battery_rates_match_frontend():
+    """防作弊电量校验系数必须与前端 MODEL_SPECS.batteryRate 一致。"""
+    import sys
+    sys.path.insert(0, str(BACKEND_DIR))
+    from app.services.anti_cheat import DRONE_BATTERY_RATE
+
+    block = _model_specs_block(_sim_html())
+    for model, rate in DRONE_BATTERY_RATE.items():
+        m = re.search(rf"{model}: \{{(.*?)\}},", block, re.S)
+        assert m, f"MODEL_SPECS 缺少 {model}"
+        found = re.search(r"batteryRate:\s*([\d.]+)", m.group(1))
+        assert found, f"{model} 配置缺少 batteryRate"
+        assert float(found.group(1)) == rate, (
+            f"{model} 前端 batteryRate={found.group(1)} 与后端 {rate} 不一致"
+        )

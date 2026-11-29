@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Optional, Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 # ---------- Auth ----------
@@ -26,8 +26,7 @@ class UserOut(BaseModel):
     created_at: Optional[datetime] = None
     last_login_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class LoginOut(BaseModel):
@@ -88,14 +87,35 @@ class SessionStartIn(BaseModel):
 
 class SessionSubmitIn(BaseModel):
     duration_sec: int = Field(ge=0)
-    landing_accuracy_m: float = 0.0
-    collisions: int = 0
-    off_path_count: int = 0
-    battery_used_pct: float = 0.0
-    waypoints_reached: int = 0
-    waypoints_total: int = 0
+    landing_accuracy_m: float = Field(default=0.0, ge=0)
+    collisions: int = Field(default=0, ge=0)
+    off_path_count: int = Field(default=0, ge=0)
+    battery_used_pct: float = Field(default=0.0, ge=0, le=100)
+    waypoints_reached: int = Field(default=0, ge=0)
+    waypoints_total: int = Field(default=0, ge=0)
     replay: dict[str, Any] = {}
     aborted: bool = False
+
+
+class HeartbeatPos(BaseModel):
+    x: float = 0.0
+    y: float = 0.0
+    z: float = 0.0
+
+
+class HeartbeatIn(BaseModel):
+    """训练中每 5s 一次的过程证据。t 为客户端飞行计时（秒）。"""
+    t: float = Field(ge=0)
+    pos: HeartbeatPos = Field(default_factory=HeartbeatPos)
+    battery: float = Field(default=100.0, ge=0, le=100)   # 剩余电量 %
+    collisions: int = Field(default=0, ge=0)
+    off_path: int = Field(default=0, ge=0)
+
+
+class AbortIn(BaseModel):
+    """页面卸载时 navigator.sendBeacon 无法带自定义头，token 放 body 兜底。"""
+    token: Optional[str] = None
+    reason: str = ""
 
 
 class FeedbackIn(BaseModel):

@@ -1,12 +1,10 @@
 """认证路由。"""
-from datetime import datetime
-
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..deps import get_current_user, rate_limit_login
-from ..models import User
+from ..models import User, utcnow
 from ..schemas import (
     ApiResp, ChangePasswordIn, LoginIn, LoginOut, UserOut,
 )
@@ -24,7 +22,7 @@ def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)):
     if not user.is_active:
         raise HTTPException(status_code=403, detail="账号已禁用")
 
-    user.last_login_at = datetime.utcnow()
+    user.last_login_at = utcnow()
     db.commit()
 
     token = create_token(user.id, user.role)

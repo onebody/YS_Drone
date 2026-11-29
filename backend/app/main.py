@@ -1,5 +1,6 @@
 """FastAPI 入口。"""
 import logging
+import os
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -7,15 +8,13 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import settings
-from .database import engine, Base
 from .routers import auth, users, courses, missions, sessions
 from .routers import settings as settings_router
 from . import security  # noqa: F401  触发密钥初始化
 
 logger = logging.getLogger("ys_drone")
 
-# 启动时建表（migrate.py 也会跑，这里兜底）
-Base.metadata.create_all(bind=engine)
+# 建表/迁移统一由 migrate.py（alembic upgrade head）负责，容器 CMD 先执行它
 
 app = FastAPI(title=settings.APP_NAME, version="1.0.0")
 
@@ -73,7 +72,6 @@ def health():
 
 
 # 静态前端（子路径部署友好）
-import os
 frontend_dir = settings.FRONTEND_DIR
 if os.path.isdir(frontend_dir):
     app.mount("/static", StaticFiles(directory=frontend_dir), name="static")
