@@ -4,6 +4,18 @@ __pycache__/
 *.pyo
 .venv/
 venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# IDE / Agent
+.trae/*
+!.trae/skills/
+.trae/skills/**/.DS_Store
+.cursor/
+.qoder/
+.idea/
+.vscode/
 
 # 数据与密钥
 backend/data/
