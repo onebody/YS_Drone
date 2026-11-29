@@ -76,7 +76,7 @@
     <div id="tab-my" style="display:none">
       <div class="card">
         <table>
-          <thead><tr><th>科目</th><th>类型</th><th>机型</th><th>分数</th><th>用时</th><th>落点偏差</th><th>碰撞</th><th>时间</th></tr></thead>
+          <thead><tr><th>科目</th><th>类型</th><th>机型</th><th>分数</th><th>用时</th><th>落点偏差</th><th>碰撞</th><th>时间</th><th>操作</th></tr></thead>
           <tbody id="my-tbody"></tbody>
         </table>
       </div>
@@ -265,7 +265,10 @@ async function loadMySessions() {
       <td>${s.landing_accuracy_m.toFixed(2)}m</td>
       <td>${s.collisions}</td>
       <td>${esc((s.finished_at||'').replace('T',' ').slice(0,16))}</td>
-    </tr>`).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--muted)">暂无记录</td></tr>';
+      <td>${s.replay && s.replay.has_track
+        ? `<a class="btn secondary" style="padding:3px 10px;font-size:12px" href="./replay.html?session_id=${s.id}">回放</a>`
+        : '<span style="color:var(--muted)">—</span>'}</td>
+    </tr>`).join('') || '<tr><td colspan="9" style="text-align:center;color:var(--muted)">暂无记录</td></tr>';
 }
 
 function closeModal(id) { document.getElementById(id).style.display = 'none'; }

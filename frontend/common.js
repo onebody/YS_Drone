@@ -73,4 +73,35 @@
   window.esc = function (v) {
     return String(v == null ? '' : v).replace(/[&<>"']/g, c => ESC_MAP[c]);
   };
+
+  // 训练心跳：每 5s 一次过程证据；静默失败（429 限速/断网不打断飞行）
+  window.sendHeartbeat = function (sessionId, body) {
+    if (!sessionId) return;
+    const headers = { 'Content-Type': 'application/json' };
+    const t = Auth.token();
+    if (t) headers['Authorization'] = 'Bearer ' + t;
+    fetch(API_BASE + '/sessions/' + sessionId + '/heartbeat', {
+      method: 'POST', headers, keepalive: true,
+      body: JSON.stringify(body),
+    }).catch(() => {});
+  };
+
+  // 页面卸载时中止训练：sendBeacon 不能带自定义头，token 放 body
+  window.beaconAbort = function (sessionId) {
+    if (!sessionId) return;
+    const payload = JSON.stringify({ token: Auth.token() || '', reason: 'page_close' });
+    const url = API_BASE + '/sessions/' + sessionId + '/abort';
+    try {
+      if (navigator.sendBeacon) {
+        const blob = new Blob([payload], { type: 'application/json' });
+        if (navigator.sendBeacon(url, blob)) return;
+      }
+    } catch (e) { /* 退回到 fetch keepalive */ }
+    fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      keepalive: true,
+      body: payload,
+    }).catch(() => {});
+  };
 })();

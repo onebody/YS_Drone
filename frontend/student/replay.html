@@ -1,0 +1,914 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>训练轨迹回放 - 物流无人机训练</title>
+<link rel="stylesheet" href="../common.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: #0b1220; color: #e2e8f0; display: flex; flex-direction: column; overflow: hidden; }
+
+  /* 顶栏 */
+  .topbar {
+    height: 56px; flex: none; display: flex; align-items: center; gap: 12px;
+    padding: 0 16px; background: #0f172a; border-bottom: 1px solid #1e293b;
+  }
+  .topbar .back {
+    background: #1e293b; border: 1px solid #334155; color: #e2e8f0;
+    border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 13px;
+  }
+  .topbar .back:hover { background: #334155; }
+  .topbar .title { font-size: 15px; font-weight: 600; white-space: nowrap; }
+  .topbar .sub { font-size: 12px; color: #94a3b8; white-space: nowrap; }
+  .chips { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
+  .chip {
+    font-size: 12px; padding: 3px 10px; border-radius: 20px;
+    background: #1e293b; border: 1px solid #334155; color: #cbd5e1; white-space: nowrap;
+  }
+  .chip.score { color: #fbbf24; border-color: #92600a; }
+  .chip.bad { color: #fca5a5; border-color: #7f1d1d; }
+  .chip.warn { color: #fcd34d; border-color: #92600a; }
+
+  /* 主视区 */
+  .stage { flex: 1; position: relative; min-height: 0; }
+  #viewport { width: 100%; height: 100%; display: block; }
+  .canvas-wrap {
+    width: 100%; height: 100%; display: flex; align-items: center;
+    justify-content: center; padding: 10px; background: #0f172a;
+  }
+  #cv2d {
+    background: #1e293b; border-radius: 8px;
+    max-width: 100%; max-height: 100%; box-shadow: 0 0 30px rgba(0,0,0,.5);
+  }
+
+  /* HUD */
+  .hud {
+    position: absolute; top: 12px; right: 12px; width: 240px;
+    background: rgba(15,23,42,.85); border: 1px solid #334155;
+    border-radius: 10px; padding: 12px 14px; backdrop-filter: blur(8px);
+    font-size: 13px; z-index: 5;
+  }
+  .hud h2 { font-size: 13px; color: #94a3b8; margin: 0 0 6px; font-weight: 500; }
+  .hud-row { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #1e293b; }
+  .hud-row .v { font-family: monospace; color: #fbbf24; }
+  .gauge { margin: 8px 0 2px; }
+  .gauge .bar { height: 6px; background: #1e293b; border-radius: 3px; overflow: hidden; }
+  .gauge .bar > div { height: 100%; background: #22c55e; }
+  .gauge .bar.warn > div { background: #f59e0b; }
+  .gauge .bar.danger > div { background: #ef4444; }
+
+  /* 空状态 */
+  .empty {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 10px; color: #94a3b8;
+  }
+  .empty .big { font-size: 40px; }
+
+  /* 底部控制条 */
+  .controls {
+    flex: none; height: 64px; display: flex; align-items: center; gap: 12px;
+    padding: 0 18px; background: #0f172a; border-top: 1px solid #1e293b;
+  }
+  .ctrl-btn {
+    width: 40px; height: 40px; border-radius: 50%; border: none; flex: none;
+    background: #2563eb; color: #fff; font-size: 16px; cursor: pointer;
+  }
+  .ctrl-btn:hover { background: #1d4ed8; }
+  .ctrl-btn.ghost { background: #1e293b; border: 1px solid #334155; }
+  .ctrl-btn.ghost:hover { background: #334155; }
+  .t-label { font-family: monospace; font-size: 13px; color: #cbd5e1; min-width: 48px; text-align: center; }
+  input[type=range] { flex: 1; accent-color: #2563eb; cursor: pointer; }
+  .speeds { display: flex; gap: 4px; }
+  .spd {
+    background: #1e293b; border: 1px solid #334155; color: #94a3b8;
+    border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer;
+  }
+  .spd.on { color: #fff; background: #2563eb; border-color: #2563eb; }
+  .loop-ck { font-size: 12px; color: #94a3b8; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <button class="back" onclick="goBack()">← 返回</button>
+  <div>
+    <div class="title" id="tt-title">训练轨迹回放</div>
+    <div class="sub" id="tt-sub">加载中…</div>
+  </div>
+  <div class="chips" id="tt-chips"></div>
+</header>
+
+<main class="stage" id="stage">
+  <canvas id="viewport"></canvas>
+  <div class="canvas-wrap" id="canvas-wrap" style="display:none">
+    <canvas id="cv2d" width="1200" height="800"></canvas>
+  </div>
+
+  <div class="hud" id="hud">
+    <h2>回放数据</h2>
+    <div class="hud-row"><span>回放时间</span><span class="v" id="hud-time">0:00.0</span></div>
+    <div class="hud-row"><span>高度</span><span class="v" id="hud-alt">0.0 m</span></div>
+    <div class="hud-row"><span>水平速度</span><span class="v" id="hud-spd">0.0 m/s</span></div>
+    <div class="hud-row"><span>航向</span><span class="v" id="hud-yaw">0°</span></div>
+    <div class="hud-row" id="hud-wp-row" style="display:none"><span>航点进度</span><span class="v" id="hud-wp">0/0</span></div>
+    <div class="hud-row"><span>碰撞</span><span class="v" id="hud-coll">0</span></div>
+    <div class="hud-row"><span>越线</span><span class="v" id="hud-op">0</span></div>
+    <div class="gauge">
+      <div style="font-size:12px;color:#94a3b8;margin-bottom:4px">电量 <span id="hud-bat" style="float:right;color:#cbd5e1">100%</span></div>
+      <div class="bar" id="bat-bar"><div style="width:100%"></div></div>
+    </div>
+  </div>
+
+  <div class="empty" id="empty" style="display:none">
+    <div class="big">🛰️</div>
+    <div id="empty-msg">该训练记录没有轨迹数据</div>
+  </div>
+</main>
+
+<footer class="controls">
+  <button class="ctrl-btn ghost" id="btn-restart" title="回到起点">⏮</button>
+  <button class="ctrl-btn" id="btn-play" title="播放/暂停（空格）">▶</button>
+  <span class="t-label" id="t-cur">0:00.0</span>
+  <input type="range" id="seek" min="0" max="1000" step="1" value="0">
+  <span class="t-label" id="t-end">0:00.0</span>
+  <div class="speeds" id="speeds">
+    <button class="spd" data-s="0.5">0.5×</button>
+    <button class="spd on" data-s="1">1×</button>
+    <button class="spd" data-s="2">2×</button>
+    <button class="spd" data-s="4">4×</button>
+  </div>
+  <label class="loop-ck"><input type="checkbox" id="loop"> 循环播放</label>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+<script src="../common.js"></script>
+<script>
+'use strict';
+
+// ==================== 数据加载 ====================
+const CAAC_TYPES = ['hover', 'spin', 'figure8_hold', 'figure8'];
+
+const sid = new URLSearchParams(location.search).get('session_id');
+let session = null, mission = null, tracks = [];
+let isRoute = false;   // 物流航线任务（大尺度世界，坐标系/yaw 约定与 CAAC 不同）
+
+function goBack() {
+  if (document.referrer) history.back();
+  else location.href = './index.html';
+}
+
+function fmtT(t) {
+  if (t < 0) t = 0;
+  const m = Math.floor(t / 60);
+  const s = t - m * 60;
+  return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1);
+}
+
+async function boot() {
+  if (!sid) { showEmpty('缺少 session_id 参数'); return; }
+  try {
+    session = await Api('GET', '/sessions/' + sid);
+  } catch (e) {
+    showEmpty('无法加载训练记录：' + e.message);
+    return;
+  }
+  const rp = session.replay || {};
+  tracks = Array.isArray(rp.tracks) ? rp.tracks : [];
+
+  // 科目详情（2D 需要场景与航点；失败也不阻塞纯轨迹回放）
+  try { mission = await Api('GET', '/missions/' + session.mission_id); } catch (e) {}
+
+  renderHeader();
+  if (!tracks || tracks.length < 2) {
+    showEmpty('该训练记录没有轨迹数据（早期版本或异常中止的会话）');
+    return;
+  }
+  document.getElementById('t-end').textContent = fmtT(tracks[tracks.length - 1].t);
+
+  // 所有科目均优先 3D 回放；WebGL 不可用时降级 2D
+  isRoute = !CAAC_TYPES.includes(session.mission_type);
+  if (webglAvailable()) init3D(isRoute); else init2D();
+  bindControls();
+  requestAnimationFrame(tick);
+}
+
+function webglAvailable() {
+  try {
+    const c = document.createElement('canvas');
+    return !!(window.WebGLRenderingContext && (c.getContext('webgl') || c.getContext('experimental-webgl')));
+  } catch (e) { return false; }
+}
+
+function renderHeader() {
+  document.getElementById('tt-title').textContent =
+    (session.mission_name || '训练') + ' · 轨迹回放';
+  document.getElementById('tt-sub').textContent =
+    (session.nickname || session.username || '') +
+    ' · ' + ({quad:'四旋翼', hexa:'六旋翼', octo:'八旋翼'}[session.drone_model] || session.drone_model || '');
+
+  const chips = document.getElementById('tt-chips');
+  const add = (text, cls) => {
+    const d = document.createElement('span');
+    d.className = 'chip ' + (cls || '');
+    d.textContent = text;
+    chips.appendChild(d);
+  };
+  if (session.status === 'completed') add('得分 ' + session.score, 'score');
+  else if (session.status === 'aborted') add('已中止', 'warn');
+  else add(session.status || '', 'warn');
+  add('用时 ' + fmtT(session.duration_sec || 0));
+  if (session.landing_accuracy_m != null) add('偏差 ' + session.landing_accuracy_m + 'm');
+  add('碰撞 ' + (session.collisions || 0), session.collisions ? 'bad' : '');
+  const rules = session.flags && session.flags.rules;
+  if (rules && rules.length) add('⚠ 标记：' + rules.join('、'), 'warn');
+}
+
+function showEmpty(msg) {
+  document.getElementById('empty').style.display = 'flex';
+  document.getElementById('empty-msg').textContent = msg;
+  document.getElementById('viewport').style.display = 'none';
+  document.getElementById('canvas-wrap').style.display = 'none';
+  document.getElementById('hud').style.display = 'none';
+}
+
+// ==================== 回放控制器（独立时间轴） ====================
+function lerp(a, b, k) { return a + (b - a) * k; }
+// 跨 ±π 的最短角差插值
+function lerpAngle(a, b, k) {
+  let d = (b - a) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return a + d * k;
+}
+
+const pb = {
+  time: 0, playing: false, speed: 1, loop: false, last: 0,
+
+  get duration() { return tracks.length ? tracks[tracks.length - 1].t - tracks[0].t : 0; },
+  get absT() { return tracks.length ? tracks[0].t + this.time : this.time; },
+
+  advance(dt) {
+    this.time += dt * this.speed;
+    if (this.time >= this.duration) {
+      if (this.loop) { this.time = 0; }
+      else { this.time = this.duration; this.playing = false; syncPlayBtn(); }
+    }
+  },
+  // 二分定位 + 线性插值；col/op 为阶跃量取后帧
+  state() {
+    const t = this.absT, tr = tracks;
+    if (t <= tr[0].t) return st(0, 0, 0, 0);
+    const last = tr.length - 1;
+    if (t >= tr[last].t) return st(last, last, 1, 0);
+    let lo = 0, hi = last;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (tr[mid].t <= t) lo = mid; else hi = mid;
+    }
+    const span = tr[hi].t - tr[lo].t || 1;
+    return st(lo, hi, (t - tr[lo].t) / span, span);
+  },
+};
+
+function st(i, j, k, span) {
+  const a = tracks[i], b = tracks[j];
+  return {
+    idx: j, x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k), z: lerp(a.z, b.z, k),
+    yaw: lerpAngle(a.yaw || 0, b.yaw || 0, k),
+    bat: lerp(a.bat != null ? a.bat : 100, b.bat != null ? b.bat : 100, k),
+    col: b.col || 0, op: b.op || 0,
+    spd: span ? Math.hypot(b.x - a.x, b.z - a.z) / span : 0,
+  };
+}
+
+// ==================== 2D 渲染器 ====================
+let cv2d, ctx2d;
+const reachedCache = {};  // 帧索引 → 已抵达航点数（用于拖动进度条）
+
+function init2D() {
+  document.getElementById('viewport').style.display = 'none';
+  document.getElementById('canvas-wrap').style.display = 'flex';
+  document.getElementById('hud-wp-row').style.display = 'flex';
+  cv2d = document.getElementById('cv2d');
+  const sc = (mission && mission.scene) || {};
+  if (sc.width) cv2d.width = sc.width;
+  if (sc.height) cv2d.height = sc.height;
+  ctx2d = cv2d.getContext('2d');
+}
+
+// 依据轨迹依次进入航点半径的顺序，推断到第 idx 帧时已抵达的航点数
+function reachedCount(idx) {
+  if (idx in reachedCache) return reachedCache[idx];
+  const wps = (mission && mission.waypoints) || [];
+  let wp = 0;
+  for (let i = 0; i <= idx && wp < wps.length; i++) {
+    const p = tracks[i];
+    const w = wps[wp];
+    if (Math.hypot(p.x - w.x, p.z - w.y) > (w.radius || 20)) continue;
+    // 与训练端判定一致：普通航点高度容差 12m；land 航点需在 3m 以下
+    const altOk = w.action === 'land' ? p.y < 3 : Math.abs(p.y - w.alt) < 12;
+    if (altOk) wp++;
+  }
+  reachedCache[idx] = wp;
+  return wp;
+}
+
+function draw2D(s) {
+  const W = cv2d.width, H = cv2d.height;
+  const ctx = ctx2d;
+
+  // 地面
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#1e3a5f');
+  grad.addColorStop(1, '#0f2540');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // 网格
+  ctx.strokeStyle = 'rgba(255,255,255,.05)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < W; x += 50) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 0; y < H; y += 50) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+  // 障碍物
+  const obs = (mission && mission.scene && mission.scene.obstacles) || [];
+  for (const o of obs) {
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(o.x, o.y, o.w, o.h);
+    ctx.strokeStyle = '#94a3b8';
+    ctx.strokeRect(o.x, o.y, o.w, o.h);
+    if (o.label) {
+      ctx.fillStyle = '#cbd5e1'; ctx.font = '12px sans-serif';
+      ctx.fillText(o.label, o.x + 4, o.y + 14);
+    }
+  }
+
+  // 完整轨迹（淡色底）
+  ctx.beginPath();
+  tracks.forEach((p, i) => i ? ctx.lineTo(p.x, p.z) : ctx.moveTo(p.x, p.z));
+  ctx.strokeStyle = 'rgba(255,255,255,.18)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // 已飞行轨迹（高亮）
+  ctx.beginPath();
+  for (let i = 0; i <= s.idx && i < tracks.length; i++) {
+    const p = tracks[i];
+    i ? ctx.lineTo(p.x, p.z) : ctx.moveTo(p.x, p.z);
+  }
+  ctx.strokeStyle = '#22c55e';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  // 碰撞点
+  for (let i = 1; i <= s.idx && i < tracks.length; i++) {
+    if ((tracks[i].col || 0) > (tracks[i - 1].col || 0)) {
+      const p = tracks[i];
+      ctx.beginPath(); ctx.arc(p.x, p.z, 9, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(239,68,68,.25)'; ctx.fill();
+      ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = '#fca5a5'; ctx.font = 'bold 11px sans-serif';
+      ctx.fillText('撞', p.x - 8, p.z + 4);
+    }
+  }
+
+  // 起点 / 终点
+  const st0 = tracks[0], en = tracks[tracks.length - 1];
+  ctx.fillStyle = '#22c55e';
+  ctx.beginPath(); ctx.arc(st0.x, st0.z, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 2;
+  ctx.strokeRect(en.x - 5, en.z - 5, 10, 10);
+
+  // 航点
+  const wps = (mission && mission.waypoints) || [];
+  const reached = reachedCount(s.idx);
+  wps.forEach((wp, i) => {
+    const done = i < reached;
+    ctx.beginPath();
+    ctx.arc(wp.x, wp.y, wp.radius, 0, Math.PI * 2);
+    ctx.fillStyle = done ? 'rgba(34,197,94,.2)' : 'rgba(148,163,184,.15)';
+    ctx.fill();
+    ctx.strokeStyle = done ? '#22c55e' : '#64748b';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = done ? '#22c55e' : '#94a3b8';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.fillText(String(i + 1), wp.x - 4, wp.y + 5);
+    ctx.font = '11px sans-serif';
+    const act = { pass: '', land: '降落', deliver: '投放', hover: '悬停' }[wp.action] || '';
+    ctx.fillText((wp.alt != null ? wp.alt + 'm ' : '') + act, wp.x + wp.radius + 6, wp.y + 4);
+  });
+
+  // 无人机
+  ctx.save();
+  ctx.translate(s.x, s.z);
+  ctx.rotate(s.yaw + Math.PI / 2);
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath(); ctx.arc(0, 0, 8, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ef4444';
+  ctx.beginPath(); ctx.moveTo(0, -12); ctx.lineTo(-4, -5); ctx.lineTo(4, -5);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+// ==================== 3D 渲染器 ====================
+let renderer3, scene3, camera3, droneGroup, rotors3 = [];
+let lineActive, collisionMarkers = [];
+let sun3 = null;
+let routeWorld = null, routeWpVisuals = [], routeCam = { dist: 42, height: 26 };
+
+const MODEL_SPECS = {
+  quad: { armCount: 4, armLen: 0.40, scale: 1.0 },
+  hexa: { armCount: 6, armLen: 0.45, scale: 1.15 },
+  octo: { armCount: 8, armLen: 0.50, scale: 1.30 },
+};
+
+function init3D(route) {
+  const canvas = document.getElementById('viewport');
+  const stage = document.getElementById('stage');
+  renderer3 = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer3.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer3.setSize(stage.clientWidth, stage.clientHeight);
+  renderer3.shadowMap.enabled = true;
+  renderer3.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  scene3 = new THREE.Scene();
+  scene3.background = new THREE.Color(0x8fc7e8);
+  camera3 = new THREE.PerspectiveCamera(60, stage.clientWidth / stage.clientHeight, 0.5, 3000);
+
+  scene3.add(new THREE.AmbientLight(0xffffff, 0.6));
+  sun3 = new THREE.DirectionalLight(0xfff4e0, 1.0);
+  sun3.castShadow = true;
+  sun3.shadow.mapSize.set(2048, 2048);
+  scene3.add(sun3); scene3.add(sun3.target);
+
+  if (route) {
+    scene3.fog = new THREE.Fog(0x8fc7e8, 170, 560);
+    Object.assign(sun3.shadow.camera, { left: -85, right: 85, top: 85, bottom: -85, near: 1, far: 420 });
+    buildRouteWorld3();
+    document.getElementById('hud-wp-row').style.display = 'flex';
+  } else {
+    scene3.fog = new THREE.Fog(0x87ceeb, 30, 80);
+    camera3.position.set(8, 6, 12);
+    Object.assign(sun3.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20 });
+    sun3.position.set(15, 25, 10);
+    buildStadium3();
+    buildTargets3();
+    buildDrone3(session.drone_model);
+    buildTrail3();
+  }
+
+  window.addEventListener('resize', () => {
+    camera3.aspect = stage.clientWidth / stage.clientHeight;
+    camera3.updateProjectionMatrix();
+    renderer3.setSize(stage.clientWidth, stage.clientHeight);
+  });
+}
+
+function buildStadium3() {
+  const ground = new THREE.Mesh(
+    new THREE.CircleGeometry(25, 64), new THREE.MeshLambertMaterial({ color: 0x4a7c3a }));
+  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
+  scene3.add(ground);
+
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(12, 18, 64), new THREE.MeshLambertMaterial({ color: 0xb85c3a }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.01;
+  scene3.add(ring);
+
+  const stand1 = new THREE.Mesh(
+    new THREE.CylinderGeometry(22, 20, 3, 64, 1, true),
+    new THREE.MeshLambertMaterial({ color: 0x94a3b8, side: THREE.DoubleSide }));
+  stand1.position.y = 1.5; scene3.add(stand1);
+  const stand2 = new THREE.Mesh(
+    new THREE.CylinderGeometry(24, 22, 1.5, 64, 1, true),
+    new THREE.MeshLambertMaterial({ color: 0x64748b, side: THREE.DoubleSide }));
+  stand2.position.y = 3.75; scene3.add(stand2);
+
+  const center = new THREE.Mesh(
+    new THREE.RingGeometry(0.9, 1.0, 32),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+  center.rotation.x = -Math.PI / 2; center.position.y = 0.02;
+  scene3.add(center);
+}
+
+function addTargetRing3(t, r) {
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(r, r + 0.1, 32),
+    new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.8 }));
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(t.x, t.z, t.y);
+  scene3.add(ring);
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.05, 0.05, t.z, 8, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.2, side: THREE.DoubleSide }));
+  beam.position.set(t.x, t.z / 2, t.y);
+  scene3.add(beam);
+}
+
+function buildTargets3() {
+  const sc = (mission && mission.scene) || {};
+  const type = session.mission_type;
+  if (type === 'hover' || type === 'spin') {
+    addTargetRing3(sc.target || {x: 0, y: 0, z: 1.5}, 0.3);
+  } else if (type === 'figure8_hold') {
+    (sc.targets || []).forEach(t => addTargetRing3(t, 0.3));
+  } else if (type === 'figure8') {
+    const f = sc.figure8 || {r: 2, d: 6, z: 1.5};
+    const r = f.r, d = f.d / 2, z = f.z, pts = [];
+    for (let t = 0; t <= Math.PI * 2; t += 0.1)
+      pts.push(new THREE.Vector3(-d + r * Math.cos(Math.PI - t), z, r * Math.sin(Math.PI - t)));
+    for (let t = 0; t <= Math.PI * 2; t += 0.1)
+      pts.push(new THREE.Vector3(d + r * Math.cos(t), z, r * Math.sin(t)));
+    scene3.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(pts),
+      new THREE.LineBasicMaterial({ color: 0x22c55e })));
+  }
+}
+
+function buildDrone3(modelType) {
+  const sp = MODEL_SPECS[modelType] || MODEL_SPECS.quad;
+  rotors3 = [];
+  droneGroup = new THREE.Group();
+
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(0.3 * sp.scale, 0.12 * sp.scale, 0.3 * sp.scale),
+    new THREE.MeshLambertMaterial({ color: 0x1e293b }));
+  body.castShadow = true;
+  droneGroup.add(body);
+
+  const hub = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.08 * sp.scale, 0.1 * sp.scale, 0.08, 12),
+    new THREE.MeshLambertMaterial({ color: 0x475569 }));
+  hub.position.y = 0.08;
+  droneGroup.add(hub);
+
+  const arm = new THREE.Mesh(
+    new THREE.BoxGeometry(sp.armLen * 2, 0.04, 0.05),
+    new THREE.MeshLambertMaterial({ color: 0x334155 }));
+  droneGroup.add(arm);
+
+  const motorMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+  const propMat = new THREE.MeshLambertMaterial({ color: 0xef4444, transparent: true, opacity: 0.7 });
+  for (let i = 0; i < sp.armCount; i++) {
+    const ang = (i / sp.armCount) * Math.PI * 2 + (sp.armCount === 4 ? Math.PI / 4 : 0);
+    const mx = Math.cos(ang) * sp.armLen, mz = Math.sin(ang) * sp.armLen;
+    const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 8), motorMat);
+    motor.position.set(mx, 0.05, mz);
+    droneGroup.add(motor);
+    const prop = new THREE.Mesh(new THREE.BoxGeometry(0.28 * sp.scale, 0.01, 0.04), propMat);
+    prop.position.set(mx, 0.1, mz);
+    droneGroup.add(prop);
+    rotors3.push(prop);
+  }
+
+  const cargo = new THREE.Mesh(
+    new THREE.BoxGeometry(0.25 * sp.scale, 0.18 * sp.scale, 0.25 * sp.scale),
+    new THREE.MeshLambertMaterial({ color: 0xf59e0b }));
+  cargo.position.y = -0.15 * sp.scale;
+  droneGroup.add(cargo);
+
+  scene3.add(droneGroup);
+}
+
+function buildTrail3() {
+  const n = tracks.length;
+  // 完整轨迹（淡）
+  const allPos = new Float32Array(n * 3);
+  tracks.forEach((p, i) => { allPos[i*3] = p.x; allPos[i*3+1] = p.y; allPos[i*3+2] = p.z; });
+  const allGeo = new THREE.BufferGeometry();
+  allGeo.setAttribute('position', new THREE.BufferAttribute(allPos, 3));
+  scene3.add(new THREE.Line(allGeo,
+    new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.25 })));
+
+  // 已飞行轨迹（亮）
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(allPos.slice(), 3));
+  lineActive = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x22c55e }));
+  lineActive.geometry.setDrawRange(0, 1);
+  scene3.add(lineActive);
+
+  // 碰撞点标记
+  for (let i = 1; i < n; i++) {
+    if ((tracks[i].col || 0) > (tracks[i-1].col || 0)) {
+      const p = tracks[i];
+      const m = new THREE.Mesh(
+        new THREE.SphereGeometry(0.18, 12, 12),
+        new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+      m.position.set(p.x, p.y, p.z);
+      scene3.add(m);
+      collisionMarkers.push(m);
+    }
+  }
+}
+
+// ==================== 航线任务 3D 世界 ====================
+const ROUTE_WP_COLORS = [0x94a3b8, 0xfbbf24, 0x22c55e];  // 未激活 / 当前 / 已抵达
+const ROUTE_ACTION_TEXT = { pass: '通过', land: '降落', deliver: '投放', hover: '悬停' };
+
+function makeRouteLabel(text, colorHex, scaleX, scaleY) {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(15,23,42,.78)';
+  g.beginPath();
+  if (g.roundRect) g.roundRect(10, 30, 492, 68, 22);
+  else g.rect(10, 30, 492, 68);
+  g.fill();
+  g.strokeStyle = colorHex; g.lineWidth = 4; g.stroke();
+  g.font = 'bold 38px sans-serif';
+  g.fillStyle = '#f1f5f9';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 256, 66);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: new THREE.CanvasTexture(c), transparent: true, depthTest: false,
+  }));
+  sp.scale.set(scaleX || 26, scaleY || 6.5, 1);
+  return sp;
+}
+
+function buildRouteWorld3() {
+  const sc = (mission && mission.scene) || {};
+  const W = sc.width || 1200, H = sc.height || 800;
+  routeWorld = new THREE.Group();
+  scene3.add(routeWorld);
+  routeWpVisuals = [];
+
+  // 场外底色 + 场地草坪 + 50m 网格
+  const base = new THREE.Mesh(
+    new THREE.PlaneGeometry(5000, 5000), new THREE.MeshLambertMaterial({ color: 0x2f3a30 }));
+  base.rotation.x = -Math.PI / 2;
+  base.position.set(W / 2, -0.2, H / 2);
+  base.receiveShadow = true;
+  routeWorld.add(base);
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(W, H), new THREE.MeshLambertMaterial({ color: 0x4d5c3f }));
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.set(W / 2, 0, H / 2);
+  ground.receiveShadow = true;
+  routeWorld.add(ground);
+  const pts = [];
+  for (let x = 0; x <= W; x += 50) { pts.push(x, 0.05, 0, x, 0.05, H); }
+  for (let z = 0; z <= H; z += 50) { pts.push(0, 0.05, z, W, 0.05, z); }
+  const gg = new THREE.BufferGeometry();
+  gg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  routeWorld.add(new THREE.LineSegments(gg,
+    new THREE.LineBasicMaterial({ color: 0x9aa884, transparent: true, opacity: 0.32 })));
+
+  // 红色边界围沿 + 白色角柱
+  const red = new THREE.MeshLambertMaterial({ color: 0xc0392b });
+  const bar = (w, d, x, z) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.9, d), red);
+    m.position.set(x, 0.45, z);
+    routeWorld.add(m);
+  };
+  bar(W, 1.2, W / 2, 0); bar(W, 1.2, W / 2, H);
+  bar(1.2, H, 0, H / 2); bar(1.2, H, W, H / 2);
+  const white = new THREE.MeshLambertMaterial({ color: 0xf1f5f9 });
+  [[0, 0], [W, 0], [0, H], [W, H]].forEach(([x, z]) => {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 7, 10), white);
+    p.position.set(x, 3.5, z);
+    routeWorld.add(p);
+  });
+
+  // 远景建筑 + 云（遮挡层次与尺度参照）
+  const farMats = [0x3b4756, 0x4b5a6d, 0x334155].map(c => new THREE.MeshLambertMaterial({ color: c }));
+  let n = 0;
+  const addFar = (x, z, bw, bh, bd) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), farMats[n++ % 3]);
+    m.position.set(x, bh / 2, z);
+    routeWorld.add(m);
+  };
+  for (let i = 0; i < 26; i++) {
+    const side = i % 4;
+    const tt = ((i * 137) % 100) / 100;
+    const off = 110 + ((i * 53) % 160);
+    const bw = 28 + (i * 31) % 46, bh = 40 + (i * 67) % 140, bd = 28 + (i * 43) % 46;
+    if (side === 0) addFar(tt * W, -off, bw, bh, bd);
+    else if (side === 1) addFar(tt * W, H + off, bw, bh, bd);
+    else if (side === 2) addFar(-off, tt * H, bw, bh, bd);
+    else addFar(W + off, tt * H, bw, bh, bd);
+  }
+  const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.72 });
+  for (let i = 0; i < 6; i++) {
+    const cl = new THREE.Mesh(new THREE.SphereGeometry(16 + (i * 13) % 14, 12, 8), cloudMat);
+    cl.scale.set(2.6, 0.5, 1.2);
+    cl.position.set(((i * 211) % W) - 60, 100 + (i * 23) % 70, ((i * 167) % H) - 60);
+    routeWorld.add(cl);
+  }
+
+  // 障碍物（楼宇等）：2D 矩形 footprint 挤出为立体盒子
+  (sc.obstacles || []).forEach(o => {
+    const hgt = (o.label && o.label.includes('楼')) ? 60 : (o.hgt || 25);
+    const b = new THREE.Mesh(
+      new THREE.BoxGeometry(o.w, hgt, o.h), new THREE.MeshLambertMaterial({ color: 0x6b7a8d }));
+    b.position.set(o.x + o.w / 2, hgt / 2, o.y + o.h / 2);
+    b.castShadow = true; b.receiveShadow = true;
+    routeWorld.add(b);
+    const edge = new THREE.LineSegments(
+      new THREE.EdgesGeometry(b.geometry), new THREE.LineBasicMaterial({ color: 0xc3cedd }));
+    edge.position.copy(b.position);
+    routeWorld.add(edge);
+    const cap = new THREE.Mesh(
+      new THREE.BoxGeometry(o.w + 1.2, 1.2, o.h + 1.2), new THREE.MeshLambertMaterial({ color: 0x475569 }));
+    cap.position.set(o.x + o.w / 2, hgt + 0.6, o.y + o.h / 2);
+    routeWorld.add(cap);
+    if (o.label) {
+      const sp = makeRouteLabel(o.label, '#94a3b8', 16, 4);
+      sp.position.set(o.x + o.w / 2, hgt + 5.5, o.y + o.h / 2);
+      routeWorld.add(sp);
+    }
+  });
+
+  // 航点：地面圆环 + 光柱 + 目标高度环 + 标签
+  routeWpVisuals = ((mission && mission.waypoints) || []).map((wp, i) => {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(Math.max(wp.radius - 0.9, 1), wp.radius, 48),
+      new THREE.MeshBasicMaterial({ color: 0x94a3b8, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(wp.x, 0.12, wp.y);
+    const altRing = new THREE.Mesh(
+      new THREE.RingGeometry(2.2, 3.1, 36),
+      new THREE.MeshBasicMaterial({ color: 0x94a3b8, side: THREE.DoubleSide, transparent: true, opacity: 0.85 }));
+    altRing.rotation.x = -Math.PI / 2;
+    altRing.position.set(wp.x, wp.alt, wp.y);
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.4, 0.4, Math.max(wp.alt, 1), 8, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.14, side: THREE.DoubleSide }));
+    beam.position.set(wp.x, wp.alt / 2, wp.y);
+    const label = makeRouteLabel(`${i + 1} · ${wp.alt}m ${ROUTE_ACTION_TEXT[wp.action] || ''}`, '#94a3b8');
+    label.position.set(wp.x, wp.alt + 6.5, wp.y);
+    routeWorld.add(ring, altRing, beam, label);
+    return { ring, altRing, beam, label };
+  });
+
+  // 起飞点（绿） / 降落终点（黄框）
+  const p0 = tracks[0], pE = tracks[tracks.length - 1];
+  const startPad = new THREE.Mesh(
+    new THREE.CylinderGeometry(3, 3, 0.25, 24), new THREE.MeshLambertMaterial({ color: 0x16a34a }));
+  startPad.position.set(p0.x, 0.12, p0.z);
+  routeWorld.add(startPad);
+  const startLb = makeRouteLabel('起飞点', '#22c55e', 12, 3);
+  startLb.position.set(p0.x, 10.5, p0.z);
+  routeWorld.add(startLb);
+  const endMat = new THREE.MeshLambertMaterial({ color: 0xfbbf24 });
+  [[-4, -4, 8, 0.4], [-4, 4, 8, 0.4], [-4, -4, 0.4, 8], [4, -4, 0.4, 8]].forEach(([dx, dz, w, d]) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.2, d), endMat);
+    m.position.set(pE.x + dx, 0.15, pE.z + dz);
+    routeWorld.add(m);
+  });
+  const endLb = makeRouteLabel('降落点', '#fbbf24', 12, 3);
+  endLb.position.set(pE.x, 6, pE.z);
+  routeWorld.add(endLb);
+
+  buildDrone3(session.drone_model || 'quad');
+  droneGroup.scale.multiplyScalar(1.5);  // 航线大场景下的视角可读性（CAAC 分支保持原比例）
+  buildTrail3();
+
+  // 初始相机位于起点后上方（yaw 为 2D 约定，机头初始朝画布上方 = -z）
+  const yaw0 = p0.yaw != null ? p0.yaw : -Math.PI / 2;
+  camera3.position.set(
+    p0.x - Math.cos(yaw0) * routeCam.dist,
+    (p0.y || 0) + routeCam.height,
+    p0.z - Math.sin(yaw0) * routeCam.dist);
+  camera3.lookAt(p0.x, 1, p0.z);
+}
+
+function renderRouteCamera(s) {
+  // 航点环颜色随已抵达数量更新
+  const reached = reachedCount(s.idx);
+  const pulse = performance.now() / 220;
+  routeWpVisuals.forEach((v, i) => {
+    const state = i < reached ? 2 : i === reached ? 1 : 0;
+    const col = ROUTE_WP_COLORS[state];
+    v.ring.material.color.setHex(col);
+    v.altRing.material.color.setHex(col);
+    v.beam.material.color.setHex(col);
+    if (state === 1) {
+      const k = 1 + 0.07 * Math.sin(pulse);
+      v.ring.scale.set(k, k, 1);
+      v.ring.material.opacity = 0.65 + 0.3 * Math.sin(pulse);
+    } else {
+      v.ring.scale.set(1, 1, 1);
+      v.ring.material.opacity = 0.9;
+    }
+  });
+
+  // 太阳阴影跟随
+  sun3.position.set(s.x + 90, 150, s.z + 60);
+  sun3.target.position.set(s.x, 0, s.z);
+
+  // 第三人称跟随（2D yaw 约定：forward=(cos yaw, sin yaw) 在 x/z 平面）
+  const fwdX = Math.cos(s.yaw), fwdZ = Math.sin(s.yaw);
+  camera3.position.lerp(new THREE.Vector3(
+    s.x - fwdX * routeCam.dist,
+    s.y + routeCam.height,
+    s.z - fwdZ * routeCam.dist), 0.08);
+  camera3.lookAt(s.x + fwdX * 8, s.y + 1, s.z + fwdZ * 8);
+}
+
+function render3D(s, dt) {
+  droneGroup.position.set(s.x, s.y, s.z);
+  droneGroup.rotation.y = isRoute ? s.yaw + Math.PI / 2 : s.yaw;
+  if (lineActive) lineActive.geometry.setDrawRange(0, s.idx + 1);
+  rotors3.forEach((r, i) => { r.rotation.y += 25 * dt * (i % 2 ? 1 : -1); });
+
+  if (isRoute) {
+    renderRouteCamera(s);
+  } else {
+    // CAAC 小场地第三人称跟随
+    const camOffset = new THREE.Vector3(Math.sin(s.yaw) * 6, 4, Math.cos(s.yaw) * 6);
+    camera3.position.lerp(new THREE.Vector3(s.x + camOffset.x, s.y + camOffset.y, s.z + camOffset.z), 0.1);
+    camera3.lookAt(s.x, s.y + 0.5, s.z);
+  }
+
+  renderer3.render(scene3, camera3);
+}
+
+// ==================== 主循环与控件 ====================
+let hudSeekLock = false;
+
+function tick(now) {
+  requestAnimationFrame(tick);
+  if (!pb.last) pb.last = now;
+  const dt = Math.min((now - pb.last) / 1000, 0.05);
+  pb.last = now;
+
+  if (pb.playing) pb.advance(dt);
+  const s = pb.state();
+
+  if (renderer3) render3D(s, dt);
+  else if (ctx2d) draw2D(s);
+
+  updateHUD(s);
+  if (document.activeElement !== document.getElementById('seek')) {
+    document.getElementById('seek').value = pb.duration ? (pb.time / pb.duration * 1000) : 0;
+    document.getElementById('t-cur').textContent = fmtT(pb.time);
+  }
+}
+
+function updateHUD(s) {
+  document.getElementById('hud-time').textContent = fmtT(pb.time);
+  document.getElementById('hud-alt').textContent = s.y.toFixed(1) + ' m';
+  document.getElementById('hud-spd').textContent = s.spd.toFixed(1) + ' m/s';
+  const deg = Math.round((s.yaw * 180 / Math.PI % 360 + 360) % 360);
+  document.getElementById('hud-yaw').textContent = deg + '°';
+  document.getElementById('hud-coll').textContent = s.col;
+  document.getElementById('hud-op').textContent = s.op;
+  if (!renderer3 || isRoute) {
+    const wps = (mission && mission.waypoints) || [];
+    document.getElementById('hud-wp').textContent = reachedCount(s.idx) + '/' + wps.length;
+  }
+  const bat = Math.max(0, Math.min(100, s.bat));
+  document.getElementById('hud-bat').textContent = bat.toFixed(0) + '%';
+  const bar = document.getElementById('bat-bar');
+  bar.firstElementChild.style.width = bat + '%';
+  bar.className = 'bar' + (bat < 20 ? ' danger' : bat < 40 ? ' warn' : '');
+}
+
+function syncPlayBtn() {
+  document.getElementById('btn-play').textContent = pb.playing ? '⏸' : '▶';
+}
+
+function bindControls() {
+  const btnPlay = document.getElementById('btn-play');
+  btnPlay.addEventListener('click', () => {
+    if (pb.time >= pb.duration) pb.time = 0;
+    pb.playing = !pb.playing;
+    syncPlayBtn();
+  });
+  document.getElementById('btn-restart').addEventListener('click', () => {
+    pb.time = 0; pb.playing = false; syncPlayBtn();
+  });
+  document.getElementById('seek').addEventListener('input', e => {
+    pb.time = (e.target.value / 1000) * pb.duration;
+    document.getElementById('t-cur').textContent = fmtT(pb.time);
+  });
+  document.getElementById('loop').addEventListener('change', e => { pb.loop = e.target.checked; });
+  document.querySelectorAll('.spd').forEach(b => {
+    b.addEventListener('click', () => {
+      pb.speed = parseFloat(b.dataset.s);
+      document.querySelectorAll('.spd').forEach(x => x.classList.toggle('on', x === b));
+    });
+  });
+  window.addEventListener('keydown', e => {
+    if (e.code === 'Space' && document.activeElement.tagName !== 'BUTTON') {
+      e.preventDefault();
+      btnPlay.click();
+    } else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+      // 进度条聚焦时阻止原生滑块步进，避免与下方自定义跳转叠加
+      e.preventDefault();
+      const step = 2 / pb.speed;
+      pb.time = e.code === 'ArrowLeft'
+        ? Math.max(0, pb.time - step)
+        : Math.min(pb.duration, pb.time + step);
+    }
+  });
+}
+
+boot();
+</script>
+</body>
+</html>

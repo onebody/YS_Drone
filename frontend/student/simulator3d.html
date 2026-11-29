@@ -129,6 +129,10 @@ let started = false;
 let elapsed = 0, startTime = 0;
 let finished = false;
 let stats = { devSum: 0, devSamples: 0, maxDev: 0, collisions: 0, offPath: 0 };
+let hbAccum = 0;   // 心跳计时累加器
+const TRACK_INTERVAL = 0.5;  // 轨迹回放采样间隔（秒）
+let tracks = [];   // 回放轨迹点
+let trackAccum = 0;
 let remote = { enabled:false, keyboard_fallback:true, channels:{} };
 let prevDeliverBtn = false;
 
@@ -415,6 +419,10 @@ function loop() {
     elapsed += dt;
     stepPhysics(dt);
     updateMission(dt);
+    hbAccum += dt;
+    if (hbAccum >= 5) { hbAccum = 0; postHeartbeat(); }
+    trackAccum += dt;
+    if (trackAccum >= TRACK_INTERVAL) { trackAccum = 0; sampleTrack(); }
   }
   updateCamera();
   rotorSpin(dt);
@@ -622,7 +630,7 @@ function updateMission(dt) {
     if (missionState.pathTime > 25 && dev < 1.0) finish(false);
   }
 
-  stats.devSum += dev * dt;
+  stats.devSum += dev;
   stats.devSamples++;
   if (dev > stats.maxDev) stats.maxDev = dev;
 
@@ -671,13 +679,45 @@ function updateHUD() {
   document.getElementById('hud-hint').textContent = hint;
 }
 
-// ---------- 结束 ----------
+// ---------- 心跳 / 结束 ----------
+function batteryRemaining() {
+  const used = (elapsed / mission.time_limit_sec) * spec().batteryRate;
+  return Math.max(0, Math.round((100 - used) * 10) / 10);
+}
+
+function postHeartbeat() {
+  if (!sessionId || finished || !started) return;
+  sendHeartbeat(sessionId, {
+    t: Math.round(elapsed * 10) / 10,
+    pos: { x: pos.x, y: pos.y, z: pos.z },
+    battery: batteryRemaining(),
+    collisions: stats.collisions,
+    off_path: stats.offPath,
+  });
+}
+
+// ---------- 轨迹回放采样 ----------
+// 字段与心跳坐标系一致：x/z 水平面，y 为高度；yaw 弧度
+function sampleTrack() {
+  tracks.push({
+    t: Math.round(elapsed * 100) / 100,
+    x: Math.round(pos.x * 100) / 100,
+    y: Math.round(pos.y * 100) / 100,
+    z: Math.round(pos.z * 100) / 100,
+    yaw: Math.round(yaw * 1000) / 1000,
+    bat: batteryRemaining(),
+    col: stats.collisions,
+    op: stats.offPath,
+  });
+}
+
 function manualFinish(timeoutAbort) {
   if (!started || finished) return;
   finish(!!timeoutAbort);
 }
 function quitTraining() {
   if (!confirm('确定放弃本次训练？成绩不会保存。')) return;
+  if (started && !finished) beaconAbort(sessionId);
   location.href = './index.html';
 }
 
@@ -685,6 +725,7 @@ async function finish(timeoutAbort) {
   if (finished) return;
   finished = true;
   const avgDev = stats.devSamples ? stats.devSum / stats.devSamples : 99;
+  sampleTrack();  // 结束末帧，与汇总数据对齐
   const payload = {
     duration_sec: Math.round(elapsed),
     landing_accuracy_m: Math.round(avgDev * 10) / 10,
@@ -693,15 +734,30 @@ async function finish(timeoutAbort) {
     battery_used_pct: Math.round((elapsed / mission.time_limit_sec) * spec().batteryRate),
     waypoints_reached: 0,
     waypoints_total: 0,
-    replay: { model: droneModel, cargo_kg: spec().cargoKg, avg_dev: avgDev, max_dev: stats.maxDev, timeout: !!timeoutAbort },
+    replay: { model: droneModel, cargo_kg: spec().cargoKg, avg_dev: avgDev, max_dev: stats.maxDev, timeout: !!timeoutAbort, tracks },
     aborted: !!timeoutAbort,
   };
+  // 提交前补一帧，使末帧位置/计数与汇总数据对齐
+  postHeartbeat();
   try {
     const result = await Api('POST', `/sessions/${sessionId}/submit`, payload);
-    alert(`训练完成！\n分数：${result.score}\n平均偏差：${avgDev.toFixed(2)}m\n最大偏差：${stats.maxDev.toFixed(2)}m`);
+    const flagNote = result.flags && result.flags.rules && result.flags.rules.length
+      ? `\n⚠ 本次数据存在异常标记（${result.flags.rules.join('、')}），教练会复核` : '';
+    alert(`训练完成！\n分数：${result.score}\n平均偏差：${avgDev.toFixed(2)}m\n最大偏差：${stats.maxDev.toFixed(2)}m${flagNote}`);
     location.href = './index.html';
-  } catch (e) { alert('提交失败：' + e.message); }
+  } catch (e) {
+    alert('提交失败：' + e.message + '\n请重新开始训练。');
+    setTimeout(() => location.reload(), 1500);
+  }
 }
+
+// 页面隐藏/关闭时中止未完成训练，避免会话悬挂
+window.addEventListener('pagehide', () => {
+  if (started && !finished) beaconAbort(sessionId);
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && started && !finished) beaconAbort(sessionId);
+});
 
 // ---------- 启动 ----------
 async function init() {
@@ -740,6 +796,8 @@ async function beginTraining() {
   started = true;
   startTime = performance.now();
   missionState = {};
+  tracks = []; trackAccum = 0;
+  sampleTrack();  // 起飞首帧
   clock.start();
   loop();
 }
